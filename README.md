@@ -1,13 +1,3 @@
----
-title: MockMate
-emoji: 🎤
-colorFrom: blue
-colorTo: purple
-sdk: docker
-app_port: 8000
-pinned: false
----
-
 # MockMate — Interview from Your Resume
 
 Upload your resume, and Priya (the AI interviewer) asks you questions from
@@ -60,6 +50,39 @@ Created by Gokul Rathod.
 **Safety rules:** Never share your API key with anyone. Never paste it in
 chat. Never upload `.env` to GitHub (`.gitignore` already blocks it).
 
+
+## Deploy free on Vercel (no card needed)
+
+MockMate is ready for Vercel's free Hobby plan. No credit card is asked.
+
+1. Open **https://vercel.com** and click **Sign Up** / **Log In**.
+   Choose **Continue with GitHub** and allow access.
+2. Click **Add New...** -> **Project**.
+3. Find the **MockMate** repository and click **Import**.
+   - Framework Preset: **Other** (Vercel reads `vercel.json` automatically).
+   - Root Directory: leave it as `./` (do not change).
+4. Before deploying, open **Environment Variables** and add:
+   - Name: `GEMINI_API_KEY`
+   - Value: your Gemini API key (same key as in your local `.env`).
+   - This step is optional — without a key the site runs on the demo brain.
+     You can also add it later in **Settings -> Environment Variables**,
+     then redeploy.
+5. Click **Deploy**. Wait 1-2 minutes.
+6. Vercel gives you a live link like `https://mockmate-xxxx.vercel.app`.
+   Open it, upload your resume, and start the interview.
+
+Notes about the free Vercel deploy:
+
+- The interview session travels with your browser (stateless), so it works
+  on serverless hosting. Do not refresh the page in the middle of an
+  interview, or you will have to start again.
+- Interview history is **not saved permanently** on Vercel (the database
+  file there is temporary). On your own computer, history is saved in
+  `mockmate.db` as before.
+- Every push to the GitHub `main` branch redeploys the site automatically.
+- Never put your API key in code or GitHub — only in Vercel Environment
+  Variables (online) or your local `.env` file.
+
 ## How to run manually (CMD / PowerShell)
 
 ```bat
@@ -77,6 +100,8 @@ Then open http://127.0.0.1:8000 in your browser.
 ```
 mockmate/
   run_mockmate.bat      Double-click to run on Windows
+  vercel.json           Free Vercel deploy config
+  api/index.py          Vercel serverless entry point
   requirements.txt      Python packages
   .env.example          Copy to .env and add your Gemini key (optional)
   backend/
@@ -95,6 +120,8 @@ mockmate/
 - `POST /api/resume/parse` — upload PDF (form field `file`) -> profile JSON.
 - `POST /api/interview/start` — {profile, role, level, language,
   question_count} -> session + greeting + first question.
-- `POST /api/interview/answer` — {session_id, answer} -> feedback +
-  next/follow-up question, or closing.
-- `GET  /api/interview/report/{session_id}` — report card JSON.
+- `POST /api/interview/answer` — {session_id, state, answer} -> feedback +
+  updated state + next/follow-up question, or closing. The frontend holds
+  the session state and sends it back each time (stateless, Vercel-safe).
+- `POST /api/interview/report` — {session_id, state} -> report card JSON.
+  (`GET /api/interview/report/{session_id}` still works for local runs.)

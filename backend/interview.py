@@ -18,11 +18,19 @@ import uuid
 import httpx
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DB_PATH = os.path.join(BASE_DIR, "mockmate.db")
+# On Vercel (serverless) only /tmp is writable, and it is wiped between
+# invocations — history saving there is best-effort only. Locally the DB
+# sits next to the project as before.
+DB_PATH = ("/tmp/mockmate.db" if os.environ.get("VERCEL")
+           else os.path.join(BASE_DIR, "mockmate.db"))
 GEMINI_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
               "{model}:generateContent")
 
-SESSIONS = {}  # session_id -> session dict (in-memory; finished -> SQLite)
+SESSIONS = {}  # local-run cache only. The real session state travels with
+# the client (see start/answer/report "state") so interviews also work on
+# serverless hosting (Vercel) where server memory is not reliable.
+STATE_VERSION = 1
+MAX_STATE_BYTES = 1_000_000  # reject absurd/tampered state payloads
 
 
 # ---------------------------------------------------------------- AI config
@@ -379,6 +387,118 @@ def _demo_model_answer(session, question):
             f"real AI model answers.)")
 
 
+
+# ------------------------------------------------- stateless session state
+def _cap(value, depth=0):
+    """Recursively cap strings/lists/dicts so state stays small and safe."""
+    if depth > 6:
+        return None
+    if isinstance(value, str):
+        return value[:2000]
+    if isinstance(value, list):
+        return [_cap(v, depth + 1) for v in value[:50]]
+    if isinstance(value, dict):
+        return {str(k)[:80]: _cap(v, depth + 1)
+                for k, v in list(value.items())[:50]}
+    if isinstance(value, (int, float, bool)) or value is None:
+        return value
+    return str(value)[:2000]
+
+
+_PROFILE_KEYS = ("name", "title", "email", "phone", "location", "linkedin",
+                 "github", "summary", "skills", "experience", "projects",
+                 "education", "training", "certifications")
+
+
+def _trim_profile(profile):
+    """Keep only what the interview needs; drop bulky parse leftovers."""
+    if not isinstance(profile, dict):
+        return {}
+    return {k: _cap(profile[k]) for k in _PROFILE_KEYS if k in profile}
+
+
+def _clean_question(q):
+    if not isinstance(q, dict) or not str(q.get("question") or "").strip():
+        raise ValueError("Invalid interview state. Please start again.")
+    return {"question": str(q["question"])[:2000],
+            "category": str(q.get("category") or "Technical")[:60],
+            "topic": str(q.get("topic") or "General")[:120],
+            "expected_points": [str(x)[:300] for x in
+                                (q.get("expected_points") or [])][:10]}
+
+
+def validate_state(state):
+    """Validate + normalize client-held session state. Raises ValueError."""
+    if not isinstance(state, dict):
+        raise ValueError("Invalid interview state. Please start again.")
+    try:
+        if len(json.dumps(state)) > MAX_STATE_BYTES:
+            raise ValueError("Interview state is too large. Please start again.")
+    except (TypeError, ValueError) as exc:
+        raise ValueError(str(exc) if "too large" in str(exc)
+                         else "Invalid interview state. Please start again.")
+    if state.get("version") != STATE_VERSION:
+        raise ValueError("Invalid interview state. Please start again.")
+    questions = state.get("questions")
+    if not isinstance(questions, list) or not (1 <= len(questions) <= 15):
+        raise ValueError("Invalid interview state. Please start again.")
+    questions = [_clean_question(q) for q in questions]
+    index = state.get("index")
+    if not isinstance(index, int) or not (0 <= index <= len(questions)):
+        raise ValueError("Invalid interview state. Please start again.")
+    results = state.get("results") or []
+    if not isinstance(results, list) or len(results) > 40:
+        raise ValueError("Invalid interview state. Please start again.")
+    clean_results = []
+    for r in results:
+        if not isinstance(r, dict):
+            raise ValueError("Invalid interview state. Please start again.")
+        try:
+            score = max(0.0, min(10.0, float(r.get("score", 0))))
+        except (TypeError, ValueError):
+            score = 0.0
+        clean_results.append({
+            "question": str(r.get("question") or "")[:2000],
+            "category": str(r.get("category") or "Technical")[:60],
+            "topic": str(r.get("topic") or "General")[:120],
+            "answer": str(r.get("answer") or "")[:8000],
+            "score": round(score, 1),
+            "good_points": [str(x)[:500] for x in (r.get("good_points") or [])][:4],
+            "missing_points": [str(x)[:500] for x in (r.get("missing_points") or [])][:4],
+            "model_answer": str(r.get("model_answer") or "")[:4000],
+            "is_followup": bool(r.get("is_followup")),
+            "used_ai": bool(r.get("used_ai"))})
+    pending = state.get("pending_followup")
+    def _int_list(v):
+        return [int(x) for x in v if isinstance(x, int) and 0 <= x < 15][:15] \
+            if isinstance(v, list) else []
+    return {
+        "version": STATE_VERSION,
+        "id": str(state.get("id") or uuid.uuid4().hex[:16])[:64],
+        "profile": _trim_profile(state.get("profile") or {}),
+        "role": str(state.get("role") or "DevOps Engineer")[:80],
+        "level": str(state.get("level") or "Fresher")[:40],
+        "language": str(state.get("language") or "English")[:40],
+        "questions": questions, "index": index,
+        "pending_followup": _clean_question(pending) if pending else None,
+        "followup_done_for": _int_list(state.get("followup_done_for")),
+        "probed_for": _int_list(state.get("probed_for")),
+        "results": clean_results,
+        "finished": bool(state.get("finished")),
+        "used_ai": bool(state.get("used_ai")),
+        "created_at": state.get("created_at") or time.time(),
+    }
+
+
+def _resolve_session(session_id, state):
+    """Client-held state wins (serverless-safe); local cache is fallback."""
+    if state is not None:
+        return validate_state(state)
+    s = SESSIONS.get(session_id or "")
+    if not s:
+        raise KeyError("Session not found. Please start the interview again.")
+    return s
+
 # ------------------------------------------------------------------ sessions
 def greeting(profile, count):
     name = (profile.get("name") or "").split(" ")[0] or "there"
@@ -400,14 +520,17 @@ def start_session(profile, role, level, language, count):
     if not questions:
         questions = demo_questions(profile, role, level, language, count)
     sid = uuid.uuid4().hex[:16]
-    SESSIONS[sid] = {
-        "id": sid, "profile": profile, "role": role, "level": level,
-        "language": language, "questions": questions, "index": 0,
-        "pending_followup": None, "followup_done_for": set(),
-        "probed_for": set(), "results": [], "finished": False,
+    session = {
+        "version": STATE_VERSION,
+        "id": sid, "profile": _trim_profile(profile), "role": role,
+        "level": level, "language": language, "questions": questions,
+        "index": 0, "pending_followup": None, "followup_done_for": [],
+        "probed_for": [], "results": [], "finished": False,
         "used_ai": used_ai, "created_at": time.time(),
     }
-    return {"session_id": sid, "greeting": greeting(profile, len(questions)),
+    SESSIONS[sid] = session  # local cache; client state is the source of truth
+    return {"session_id": sid, "state": session,
+            "greeting": greeting(profile, len(questions)),
             "total_questions": len(questions), "ai_mode": "real-ai" if used_ai
             else "demo-brain", "note": note,
             "question": _public_q(questions[0], 1, len(questions), False)}
@@ -419,10 +542,8 @@ def _public_q(q, number, total, is_followup):
             "is_followup": is_followup}
 
 
-def answer_session(sid, answer):
-    s = SESSIONS.get(sid)
-    if not s:
-        raise KeyError("Session not found. Please start the interview again.")
+def answer_session(sid, answer, state=None):
+    s = _resolve_session(sid, state)
     if s["finished"]:
         raise ValueError("This interview is already finished.")
     answer = (answer or "").strip()
@@ -448,7 +569,7 @@ def answer_session(sid, answer):
     probe = None
     if (not is_followup and words < 12
             and s["index"] not in s["probed_for"]):
-        s["probed_for"].add(s["index"])
+        s["probed_for"].append(s["index"])
         probe = {"question": "Could you explain a little more, with an "
                              "example from your project?",
                  "category": q["category"], "topic": q["topic"],
@@ -469,7 +590,7 @@ def answer_session(sid, answer):
     if follow is None and ev.get("follow_up") and not is_followup \
             and s["index"] not in s["followup_done_for"] \
             and len(s["followup_done_for"]) < 2:
-        s["followup_done_for"].add(s["index"])
+        s["followup_done_for"].append(s["index"])
         follow = {"question": ev["follow_up"], "category": q["category"],
                   "topic": q["topic"],
                   "expected_points": q.get("expected_points") or []}
@@ -490,7 +611,9 @@ def answer_session(sid, answer):
         else:
             next_q = _public_q(s["questions"][s["index"]], s["index"] + 1,
                                total, False)
-    return {"feedback": {k: ev[k] for k in
+    SESSIONS[s["id"]] = s
+    return {"state": s, "session_id": s["id"],
+            "feedback": {k: ev[k] for k in
                          ("score", "acknowledgement", "good_points",
                           "missing_points", "model_answer")},
             "next_question": next_q, "finished": finished,
@@ -498,10 +621,12 @@ def answer_session(sid, answer):
             else "demo-brain", "note": note}
 
 
-def report(sid):
-    s = SESSIONS.get(sid)
-    if not s:
-        raise KeyError("Session not found.")
+def report(sid, state=None):
+    return _build_report(_resolve_session(sid, state))
+
+
+def _build_report(s):
+    sid = s["id"]
     results = s["results"]
     if not results:
         raise ValueError("No answers yet. Please complete the interview first.")
@@ -546,7 +671,7 @@ def report(sid):
 
 def _persist(s):
     try:
-        rep = report(s["id"])
+        rep = _build_report(s)
         conn = sqlite3.connect(DB_PATH)
         conn.execute("""CREATE TABLE IF NOT EXISTS interviews(
             id TEXT PRIMARY KEY, created_at REAL, name TEXT, role TEXT,

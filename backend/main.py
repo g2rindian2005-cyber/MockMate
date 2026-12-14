@@ -8,6 +8,7 @@ Real AI needs a Gemini API key in the GEMINI_API_KEY environment variable
 the interview runs on the built-in demo brain and the UI says so honestly.
 """
 import os
+from typing import Optional
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
@@ -82,8 +83,16 @@ class StartRequest(BaseModel):
 
 
 class AnswerRequest(BaseModel):
-    session_id: str
+    # Stateless flow (Vercel-safe): frontend sends back the session "state"
+    # it received from start/answer. session_id alone still works locally.
+    session_id: Optional[str] = None
     answer: str
+    state: Optional[dict] = None
+
+
+class ReportRequest(BaseModel):
+    session_id: Optional[str] = None
+    state: Optional[dict] = None
 
 
 @app.post("/api/interview/start")
@@ -98,7 +107,19 @@ def interview_start(req: StartRequest):
 @app.post("/api/interview/answer")
 def interview_answer(req: AnswerRequest):
     try:
-        return interview.answer_session(req.session_id, req.answer)
+        return interview.answer_session(req.session_id, req.answer,
+                                        state=req.state)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc).strip("'"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/interview/report")
+def interview_report_stateless(req: ReportRequest):
+    """Stateless report: frontend posts the session state it holds."""
+    try:
+        return interview.report(req.session_id, state=req.state)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc).strip("'"))
     except ValueError as exc:
@@ -120,4 +141,7 @@ def index():
     return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
 
 
-app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
+# On Vercel the frontend is served as a static file and may not be inside
+# the function bundle — only mount when the folder actually exists.
+if os.path.isdir(FRONTEND_DIR):
+    app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")

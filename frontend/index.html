@@ -424,7 +424,7 @@ document.getElementById('goSetup').addEventListener('click', () => {
 
 /* ---------------- Phase 3: AI interview ---------------- */
 const $ = id => document.getElementById(id);
-let sessionId = null, currentQ = null, totalQ = 0, voiceMode = true,
+let sessionId = null, sessionState = null, currentQ = null, totalQ = 0, voiceMode = true,
     muted = false, speechRate = 0.92, chosenVoice = null, recognition = null,
     listening = false, lastModelAnswer = '', interviewDone = false;
 
@@ -445,7 +445,7 @@ async function loadAiStatus() {
   try {
     const s = await (await fetch('/api/ai/status')).json();
     const txt = s.ai_configured ? '● Real AI connected (' + s.model + ')'
-      : '● Demo brain — add a Gemini API key in .env for real AI';
+      : '● Demo brain — add a Gemini API key for real AI';
     for (const id of ['aiBadge', 'aiBadge2']) {
       const el = $(id); el.textContent = txt;
       el.className = 'ai-badge ' + (s.ai_configured ? 'ai-real' : 'ai-demo');
@@ -613,7 +613,7 @@ $('startBtn').addEventListener('click', async () => {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || 'Could not start the interview.');
-    sessionId = data.session_id; totalQ = data.total_questions;
+    sessionId = data.session_id; sessionState = data.state; totalQ = data.total_questions;
     interviewDone = false;
     $('setup').style.display = 'none';
     $('report').style.display = 'none';
@@ -644,10 +644,11 @@ $('submitBtn').addEventListener('click', async () => {
   try {
     const res = await fetch('/api/interview/answer', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session_id: sessionId, answer })
+      body: JSON.stringify({ session_id: sessionId, state: sessionState, answer })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || 'Something went wrong.');
+    if (data.state) sessionState = data.state;
     const f = data.feedback;
     lastModelAnswer = f.model_answer || '';
     $('feedback').innerHTML =
@@ -689,7 +690,10 @@ $('submitBtn').addEventListener('click', async () => {
 
 async function showReport() {
   try {
-    const r = await (await fetch('/api/interview/report/' + sessionId)).json();
+    const r = await (await fetch('/api/interview/report', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_id: sessionId, state: sessionState })
+    })).json();
     const pct = Math.round(r.overall_score * 10);
     const cats = Object.entries(r.category_scores).map(([c, v]) =>
       '<div class="item"><h4>' + esc(c) + ' — ' + v + '/10</h4>' +
