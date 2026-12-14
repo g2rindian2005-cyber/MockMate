@@ -1,5 +1,13 @@
 # MockMate — Interview from Your Resume
 
+## 🚀 Live Demo
+
+**Try it live: https://mock-mate-three-alpha.vercel.app**
+
+Upload your original resume PDF and give a real AI voice interview with
+Priya — questions only from your resume, rubric scoring, correct-answer
+feedback, hiring recommendation and a 30-day learning roadmap.
+
 Upload your resume, and Priya (the AI interviewer) asks you questions from
 your own resume, listens to your answers, and gives feedback and a report card.
 
