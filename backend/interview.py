@@ -565,9 +565,12 @@ def start_session(profile, role, level, language, count):
         try:
             questions = ai_questions(profile, role, level, language, count)
             used_ai = True
-        except Exception:
-            note = ("Real AI could not be reached, so this interview is "
-                    "running on the demo brain.")
+        except Exception as exc:
+            status = getattr(getattr(exc, "response", None),
+                             "status_code", None)
+            reason = f"HTTP {status}" if status else type(exc).__name__
+            note = ("Real AI could not be reached (" + reason + "), so "
+                    "this interview is running on the demo brain.")
     if not questions:
         questions = demo_questions(profile, role, level, language, count)
     sid = uuid.uuid4().hex[:16]
