@@ -355,7 +355,6 @@ pre.raw{display:none;white-space:pre-wrap;word-break:break-word;background:rgba(
         <p>No generic questions — every question is based on the projects and skills in your resume. Priya, your AI interviewer, greets you by name, asks each question by voice, listens to your answer, may ask a follow-up — just like a real interviewer — and gives you feedback, a model answer, and a full report card at the end.</p>
         <div class="hero-actions">
           <button class="btn" onclick="go('resume')">Upload Your Resume →</button>
-          <button class="btn ghost" onclick="useSample()">Try the Sample Resume</button>
         </div>
         <div class="steps">
           <div class="step"><i style="background:linear-gradient(135deg,#0891b2,#2563eb)">1</i><b>Upload resume</b><span>Add your PDF — skills and projects are auto-detected</span></div>
@@ -394,7 +393,6 @@ pre.raw{display:none;white-space:pre-wrap;word-break:break-word;background:rgba(
         <p>Upload your resume PDF — MockMate reads your real skills, projects and experience, and Priya builds your interview questions from them.</p>
         <div class="row">
           <button class="btn" onclick="document.getElementById('fileInput').click()">Choose a File</button>
-          <button class="btn ghost" onclick="useSample()">Use Sample Resume (Gokul Rathod — DevOps)</button>
         </div>
         <input type="file" id="fileInput" accept=".pdf,application/pdf" hidden>
         <div class="file-note" id="fileNote">No file selected yet. PDF only, up to 10 MB.</div>
@@ -482,7 +480,7 @@ pre.raw{display:none;white-space:pre-wrap;word-break:break-word;background:rgba(
           <span class="mic-note" id="testVoiceNote">Hear the AI voice before you start. If it is not clear, choose Slow.</span>
         </div>
         <div class="notice">Priya behaves like a real interviewer: she greets you by name, checks if you are ready, acknowledges every answer, asks a follow-up when you mention something interesting, and closes with a summary. In voice mode she speaks aloud, then the microphone opens automatically — speak your answer, it appears in the text box, and you can edit it before submitting. If the microphone is blocked (for example inside an app frame), you will still hear the question and can type your answer.</div>
-        <div class="notice" id="setupNotice">No resume loaded yet — upload your resume first from My Resume, or use the sample resume.</div>
+        <div class="notice" id="setupNotice">No resume loaded yet — upload your original resume PDF first from My Resume. Priya asks questions only from your real resume.</div>
         <button class="btn" id="startBtn" style="margin-top:20px" onclick="startInterview()">Start the Interview →</button>
       </div>
     </section>
@@ -572,7 +570,7 @@ pre.raw{display:none;white-space:pre-wrap;word-break:break-word;background:rgba(
 
     <!-- PRACTICE -->
     <section class="view" id="view-practice">
-      <div class="page-head"><div class="eyebrow">Practice Library</div><h1>Practice by topic</h1><p>Pick a topic to start a real 3-question mini interview with Priya — with feedback on every answer. Your loaded resume is used; if none is loaded, the sample resume is used.</p></div>
+      <div class="page-head"><div class="eyebrow">Practice Library</div><h1>Practice by topic</h1><p>Pick a topic to start a real 3-question mini interview with Priya — with feedback on every answer. Questions come only from your uploaded original resume — upload it first from My Resume.</p></div>
       <div class="grid topics" id="topicGrid"></div>
     </section>
 
@@ -676,26 +674,6 @@ async function uploadResume(file){
   }
 }
 
-const SAMPLE_PROFILE={
-  name:'Gokul Rathod',title:'Cloud Engineer | DevOps Engineer – Fresher',
-  email:'',phone:'',location:'Hyderabad',linkedin:'',github:'',
-  summary:'Sample profile for practice. Upload your own resume PDF to get questions from your real projects and skills.',
-  skills:{all:['AWS','Terraform','Docker','Kubernetes','EKS','Jenkins','GitHub Actions','ArgoCD','Helm','EC2','S3','RDS','VPC','CloudWatch','Prometheus','Grafana','Ansible','Git','Linux'],
-    by_category:{'Cloud (AWS)':['AWS','EC2','S3','RDS','VPC','EKS','CloudWatch'],'DevOps':['Terraform','Docker','Kubernetes','Jenkins','GitHub Actions','ArgoCD','Helm','Ansible'],'Monitoring':['Prometheus','Grafana'],'Tools':['Git','Linux']}},
-  projects:[
-    {title:'Cloud-Native E-Commerce Microservices Platform on AWS EKS',dates:'May 2026',tech:['EKS','Docker','Helm','ArgoCD'],bullets:['Deployed microservices on Amazon EKS with Helm charts.','Set up GitOps delivery with ArgoCD.']},
-    {title:'AWS 3-Tier Application',dates:'June 2026',tech:['EC2','ALB','RDS','VPC'],bullets:['Built a 3-tier architecture with ALB, EC2 and RDS in a VPC.']},
-    {title:'AWS Monitoring and Alerting Stack',dates:'July 2026',tech:['CloudWatch','Prometheus','Grafana','SNS'],bullets:['Dashboards and alerts for CPU, memory and application health.']}],
-  experience:[{role:'Cloud / DevOps Mentor',company:'NareshIT Technologies, Hyderabad',dates:'July 2026 – Present',bullets:['Teach AWS and DevOps concepts with hands-on labs.']}],
-  education:[{text:'BCA — 68.7%',location:'',dates:'June 2026'},{text:'MCA (pursuing)',location:'Dr. Ambedkar Marathwada University',dates:''}],
-  training:['DevOps with Multicloud — NareshIT'],certifications:[]
-};
-function useSample(){
-  profile=JSON.parse(JSON.stringify(SAMPLE_PROFILE));profileIsSample=true;
-  $('parseError').style.display='none';
-  $('fileNote').textContent='Sample resume loaded (Gokul Rathod — DevOps).';
-  go('resume');renderProfile();
-}
 
 function renderProfile(){
   const d=profile;if(!d)return;
@@ -710,10 +688,8 @@ function renderProfile(){
   $('profileContact').innerHTML=contact.map(c=>'<span>'+c+'</span>').join('');
   $('profileSummary').textContent=d.summary||'';
   $('profileSummary').style.display=d.summary?'block':'none';
-  $('profileTag').textContent=profileIsSample?'SAMPLE PROFILE':'REAL EXTRACTION';
-  $('profileNotice').textContent=profileIsSample
-    ?'This is a sample profile for practice. Upload your own resume PDF and Priya will ask questions from your real skills and projects.'
-    :'Skills, projects and experience above were extracted from your uploaded PDF. Priya will build your interview questions from them.';
+  $('profileTag').textContent='REAL EXTRACTION';
+  $('profileNotice').textContent='This is extracted from your original resume PDF. Priya will ask questions only from this information.';
   const cats=(d.skills&&d.skills.by_category)||{};
   const all=(d.skills&&d.skills.all)||[];
   $('skillsLabel').textContent='Skills detected ('+all.length+')';
@@ -763,9 +739,8 @@ document.querySelectorAll('.pills[data-group]').forEach(group=>{
 });
 function updateSetupNotice(){
   $('setupNotice').textContent=profile
-    ?(profileIsSample?'Sample profile loaded (Gokul Rathod, DevOps). Questions will be based on the sample resume.'
-      :'Resume loaded for '+(profile.name||'you')+'. Questions will be based on your real skills and projects.')
-    :'No resume loaded yet — upload your resume first from My Resume, or use the sample resume.';
+    ?'Resume loaded for '+(profile.name||'you')+'. Questions will be based only on your real skills and projects.'
+    :'No resume loaded yet — upload your original resume PDF first from My Resume. Priya asks questions only from your real resume.';
 }
 updateSetupNotice();
 
@@ -912,7 +887,7 @@ async function showQuestion(q){
   else setOrb('idle','Priya is ready','Type your answer, then submit.');
 }
 async function startInterview(topicRole,topicCount){
-  if(!profile){useSample();}
+  if(!profile){alert('Please upload your original resume PDF first. Priya asks questions only from your real resume.');go('resume');return;}
   const role=topicRole||setup.role;
   const count=topicCount||setup.count;
   currentRoleLabel=role;reportSaved=false;

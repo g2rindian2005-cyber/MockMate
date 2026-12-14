@@ -126,6 +126,10 @@ for the role: {role}. Base questions ONLY on this resume profile:
 
 Mix: 1 introduction, project questions about THEIR projects, technical
 questions about THEIR skills, 1-2 HR questions at the end.
+STRICT RULE: Use ONLY information present in the resume profile above.
+Never invent or assume skills, projects, companies, tools or experience
+that are not written in the profile. Every technical and project question
+must name a skill or project that actually appears in the profile.
 {_lang_rule(language)}
 Return ONLY JSON: {{"questions":[{{"question":"...","category":
 "Introduction|Project|Technical|HR","topic":"short topic name",
