@@ -1,3 +1,13 @@
+---
+title: MockMate
+emoji: 🎤
+colorFrom: blue
+colorTo: purple
+sdk: docker
+app_port: 8000
+pinned: false
+---
+
 # MockMate — Interview from Your Resume
 
 Upload your resume, and Priya (the AI interviewer) asks you questions from
