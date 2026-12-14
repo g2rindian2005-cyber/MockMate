@@ -527,7 +527,7 @@ pre.raw{display:none;white-space:pre-wrap;word-break:break-word;background:rgba(
           <div class="fb-box good-box"><h3 style="color:var(--green)">What you got right</h3><ul id="fbGood"></ul></div>
           <div class="fb-box miss-box"><h3 style="color:var(--orange)">What you missed</h3><ul id="fbMiss"></ul></div>
         </div>
-        <div class="model"><h3>Model Answer — this is what a strong answer sounds like</h3><p id="fbModel"></p><button class="btn ghost small" style="margin-top:12px" onclick="speakModel()">🔊 Listen to the model answer</button></div>
+        <div class="model" id="modelBox"><h3 id="modelTitle">Model Answer — this is what a strong answer sounds like</h3><p id="fbModel"></p><button class="btn ghost small" style="margin-top:12px" onclick="speakModel()">🔊 Listen to the model answer</button></div>
         <div class="notice" id="fbNote" style="display:none"></div>
         <button class="btn" style="margin-top:18px" id="nextBtn" onclick="nextQuestion()">Next Question →</button>
       </div>
@@ -963,6 +963,10 @@ async function submitAnswer(){
     $('fbGood').innerHTML=(f.good_points&&f.good_points.length?f.good_points:['You attempted the question — that is the first step.']).map(i=>'<li>'+esc(i)+'</li>').join('');
     $('fbMiss').innerHTML=(f.missing_points&&f.missing_points.length?f.missing_points:['Nothing major missing. Well done!']).map(i=>'<li>'+esc(i)+'</li>').join('');
     $('fbModel').textContent=lastModelAnswer||'—';
+    const answerWrong=f.score<7;
+    $('modelTitle').textContent=answerWrong?'✅ Correct Answer — Priya will read this out for you':'Model Answer — this is what a strong answer sounds like';
+    $('modelBox').style.borderColor=answerWrong?'rgba(52,211,153,.65)':'';
+    $('modelBox').style.boxShadow=answerWrong?'0 0 0 1px rgba(52,211,153,.35),0 18px 50px rgba(16,185,129,.18)':'';
     $('fbNote').textContent=data.note||'';
     $('fbNote').style.display=data.note?'block':'none';
     $('nextBtn').textContent=pendingFinished?'See Report Card →':'Next Question →';
@@ -971,7 +975,12 @@ async function submitAnswer(){
     $('progressBar').style.width=(currentQ.number/totalQ*100)+'%';
     addMsg('Priya',(f.acknowledgement||'')+' (Score: '+f.score+'/10)');
     $('feedback').scrollIntoView({behavior:'smooth',block:'start'});
-    await speak((f.acknowledgement||'')+' Your score is '+f.score+' out of 10.');
+    if(answerWrong&&lastModelAnswer){
+      addMsg('Priya','The correct answer is: '+lastModelAnswer);
+      await speak((f.acknowledgement||'')+' Your score is '+f.score+' out of 10. The correct answer is: '+lastModelAnswer);
+    }else{
+      await speak((f.acknowledgement||'')+' Your score is '+f.score+' out of 10.');
+    }
   }catch(e){
     $('micNote').textContent=e.message||'Something went wrong.';
     setOrb('idle','Priya is ready');
@@ -1008,7 +1017,7 @@ async function showReport(){
     $('reviewList').innerHTML=(r.review||[]).map((x,i)=>
       '<details class="review-item"><summary>'+(i+1)+'. '+esc(x.question)+' <span class="score-pill '+scoreCls(x.score)+'">'+x.score+'/10</span></summary>'+
       '<div class="body"><b>Your answer:</b> '+esc(x.answer)+
-      (x.model_answer?'<br><br><b>Model answer:</b> '+esc(x.model_answer):'')+'</div></details>').join('');
+      (x.model_answer?'<br><br><b>Correct answer:</b> '+esc(x.model_answer):'')+'</div></details>').join('');
     $('planList').innerHTML=(r.practice_plan||[]).map(i=>'<li>'+esc(i)+'</li>').join('');
     go('report');
     const target=r.overall_score||0;let n=0;
