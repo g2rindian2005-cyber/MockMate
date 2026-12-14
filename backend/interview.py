@@ -75,7 +75,7 @@ def parse_gemini_response(payload):
     return _extract_json(text)
 
 
-def gemini_json(prompt, timeout=45):
+def gemini_json(prompt, timeout=18):
     """Call Gemini and return parsed JSON. Raises on any failure."""
     key = api_key()
     if not key:
@@ -87,11 +87,13 @@ def gemini_json(prompt, timeout=45):
     }
     # Try the configured model first, then fallbacks (older models get
     # retired / quota-limited; a retired model must not kill real AI).
+    # Keep the chain short: Vercel functions cap at 60s, so 3 models x
+    # 18s timeout is the most that fits with room to spare.
     models = [model_name()]
-    for fallback in ("gemini-3.8-flash", "gemini-3.6-flash",
-                     "gemini-3.5-flash-lite", "gemini-2.5-flash"):
+    for fallback in ("gemini-3.8-flash", "gemini-3.5-flash-lite"):
         if fallback not in models:
             models.append(fallback)
+    models = models[:3]
     last_error = None
     for model in models:
         try:
