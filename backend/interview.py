@@ -96,23 +96,32 @@ def gemini_json(prompt, timeout=18):
     models = models[:3]
     last_error = None
     for model in models:
-        try:
-            resp = httpx.post(GEMINI_URL.format(model=model), json=body,
-                              headers={"x-goog-api-key": key,
-                                       "Content-Type": "application/json"},
-                              timeout=timeout)
-            if resp.status_code >= 400:
-                detail = ""
-                try:
-                    detail = (resp.json().get("error") or {}).get(
-                        "message", "")[:160]
-                except Exception:
-                    pass
-                raise RuntimeError(
-                    f"HTTP {resp.status_code} {model}: {detail}")
-            return parse_gemini_response(resp.json())
-        except Exception as exc:  # noqa: BLE001 - try next model
-            last_error = exc
+        # 503 "high demand" spikes are common and temporary — retry the
+        # same model once after a short pause before moving on.
+        for attempt in range(2):
+            try:
+                resp = httpx.post(
+                    GEMINI_URL.format(model=model), json=body,
+                    headers={"x-goog-api-key": key,
+                             "Content-Type": "application/json"},
+                    timeout=timeout)
+                if resp.status_code >= 400:
+                    detail = ""
+                    try:
+                        detail = (resp.json().get("error") or {}).get(
+                            "message", "")[:160]
+                    except Exception:
+                        pass
+                    raise RuntimeError(
+                        f"HTTP {resp.status_code} {model}: {detail}")
+                return parse_gemini_response(resp.json())
+            except Exception as exc:  # noqa: BLE001 - retry / next model
+                last_error = exc
+                if attempt == 0 and ("HTTP 503" in str(exc)
+                                     or "HTTP 429" in str(exc)):
+                    time.sleep(3)
+                    continue
+                break
     raise last_error
 
 
