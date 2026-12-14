@@ -1,0 +1,561 @@
+"""MockMate Phase 3 — AI interview engine (Priya).
+
+Real AI: Google Gemini API over HTTPS. The API key is read ONLY from the
+GEMINI_API_KEY (or GOOGLE_API_KEY) environment variable — never hardcoded,
+never logged, never returned to the frontend.
+
+No key? The interview still works with a built-in rule-based "demo brain"
+(resume-based question templates + keyword scoring). The UI labels this
+honestly as demo mode. We never fake AI claims.
+"""
+import json
+import os
+import re
+import sqlite3
+import time
+import uuid
+
+import httpx
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DB_PATH = os.path.join(BASE_DIR, "mockmate.db")
+GEMINI_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
+              "{model}:generateContent")
+
+SESSIONS = {}  # session_id -> session dict (in-memory; finished -> SQLite)
+
+
+# ---------------------------------------------------------------- AI config
+def api_key():
+    return os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
+
+
+def model_name():
+    return os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
+
+
+def ai_status():
+    return {"ai_configured": bool(api_key()), "provider": "gemini",
+            "model": model_name(),
+            "mode": "real-ai" if api_key() else "demo-brain"}
+
+
+# ------------------------------------------------------------- Gemini client
+def _extract_json(text):
+    """Robustly pull a JSON object out of model text."""
+    if not text:
+        raise ValueError("Empty AI response")
+    text = text.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.S)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        start, end = text.find("{"), text.rfind("}")
+        if start >= 0 and end > start:
+            return json.loads(text[start:end + 1])
+        raise
+
+
+def parse_gemini_response(payload):
+    """Extract structured JSON from a Gemini generateContent response."""
+    candidates = payload.get("candidates") or []
+    if not candidates:
+        raise ValueError("AI returned no answer")
+    parts = (candidates[0].get("content") or {}).get("parts") or []
+    text = "".join(p.get("text", "") for p in parts)
+    return _extract_json(text)
+
+
+def gemini_json(prompt, timeout=45):
+    """Call Gemini and return parsed JSON. Raises on any failure."""
+    key = api_key()
+    if not key:
+        raise RuntimeError("No API key configured")
+    body = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.7,
+                             "responseMimeType": "application/json"},
+    }
+    resp = httpx.post(GEMINI_URL.format(model=model_name()), json=body,
+                      headers={"x-goog-api-key": key,
+                               "Content-Type": "application/json"},
+                      timeout=timeout)
+    resp.raise_for_status()
+    return parse_gemini_response(resp.json())
+
+
+# ------------------------------------------------------------------- prompts
+def _profile_brief(p):
+    skills = ((p.get("skills") or {}).get("all") or [])[:40]
+    projects = [{"title": x.get("title"), "tech": x.get("tech"),
+                 "bullets": (x.get("bullets") or [])[:4]}
+                for x in (p.get("projects") or [])[:5]]
+    exp = [{"role": x.get("role"), "company": x.get("company"),
+            "dates": x.get("dates")} for x in (p.get("experience") or [])[:3]]
+    return json.dumps({"name": p.get("name"), "title": p.get("title"),
+                       "summary": (p.get("summary") or "")[:600],
+                       "skills": skills, "projects": projects,
+                       "experience": exp,
+                       "education": [e.get("text") for e in
+                                     (p.get("education") or [])[:3]]},
+                      ensure_ascii=False)
+
+
+def _lang_rule(language):
+    if language == "Hinglish":
+        return ("Ask questions and give feedback in Hinglish (Hindi written in "
+                "English letters, mixed with English technical words). "
+                "Model answers must still be in simple English.")
+    return "Use clear, simple English everywhere."
+
+
+def ai_questions(profile, role, level, language, count):
+    prompt = f"""You are Priya, a warm professional female interviewer.
+Create exactly {count} interview questions for a {level} candidate applying
+for the role: {role}. Base questions ONLY on this resume profile:
+{_profile_brief(profile)}
+
+Mix: 1 introduction, project questions about THEIR projects, technical
+questions about THEIR skills, 1-2 HR questions at the end.
+{_lang_rule(language)}
+Return ONLY JSON: {{"questions":[{{"question":"...","category":
+"Introduction|Project|Technical|HR","topic":"short topic name",
+"expected_points":["point1","point2","point3"]}}]}}"""
+    data = gemini_json(prompt)
+    qs = data.get("questions") or []
+    out = []
+    for q in qs[:count]:
+        if q.get("question"):
+            out.append({"question": str(q["question"]),
+                        "category": q.get("category") or "Technical",
+                        "topic": q.get("topic") or q.get("category") or "General",
+                        "expected_points": [str(x) for x in
+                                            (q.get("expected_points") or [])][:6]})
+    if len(out) < 3:
+        raise ValueError("AI generated too few questions")
+    return out
+
+
+def ai_evaluate(session, question, answer, is_followup):
+    p = session["profile"]
+    last = (session["index"] >= len(session["questions"]) - 1
+            and not session["pending_followup"])
+    prompt = f"""You are Priya, a warm professional female interviewer.
+Candidate: {p.get('name') or 'the candidate'}, role {session['role']},
+level {session['level']}. Resume profile: {_profile_brief(p)}
+Question asked ({question['category']}): {question['question']}
+Expected points: {question.get('expected_points')}
+Candidate's answer: "{answer}"
+This is {'a follow-up question' if is_followup else 'a main question'}.
+{'This was the LAST question.' if last else ''}
+
+Evaluate honestly and specifically. Score 0-10 (a short/vague answer scores
+low; a detailed answer with tools/examples scores high).
+- acknowledgement: one short, natural, varied interviewer line reacting to
+  the answer (warm, honest; if answer was very short, gently say so).
+- good_points: what was correct/strong (max 3 short points).
+- missing_points: important points missed (max 3 short points).
+- model_answer: a model answer in SIMPLE English a fresher can repeat,
+  using the candidate's own projects/skills where relevant. 3-5 sentences.
+- follow_up: {"null (last question)" if last else
+  "one short follow-up question based on a keyword/detail in their answer, "
+  "or null if the answer was complete or this was already a follow-up"}.
+{_lang_rule(session['language'])}
+Return ONLY JSON: {{"score":0,"acknowledgement":"...","good_points":[],
+"missing_points":[],"model_answer":"...","follow_up":null}}"""
+    data = gemini_json(prompt)
+    return _clean_eval(data)
+
+
+def _clean_eval(data):
+    try:
+        score = float(data.get("score", 5))
+    except (TypeError, ValueError):
+        score = 5.0
+    return {
+        "score": max(0.0, min(10.0, round(score, 1))),
+        "acknowledgement": str(data.get("acknowledgement") or "Thank you."),
+        "good_points": [str(x) for x in (data.get("good_points") or [])][:4],
+        "missing_points": [str(x) for x in (data.get("missing_points") or [])][:4],
+        "model_answer": str(data.get("model_answer") or ""),
+        "follow_up": (str(data["follow_up"]) if data.get("follow_up") else None),
+    }
+
+
+def ai_report_summary(session, report):
+    prompt = f"""You are Priya, the interviewer. Write a short, warm, honest
+closing summary (3-4 sentences) and a 3-step practice plan for
+{session['profile'].get('name') or 'the candidate'} after a
+{session['role']} mock interview. Overall score {report['overall_score']}/10.
+Strong topics: {report['strong_topics']}. Weak topics: {report['weak_topics']}.
+{_lang_rule(session['language'])}
+Return ONLY JSON: {{"summary":"...","practice_plan":["step1","step2","step3"]}}"""
+    data = gemini_json(prompt, timeout=30)
+    return str(data.get("summary") or ""), [str(x) for x in
+                                            (data.get("practice_plan") or [])][:5]
+
+
+# ------------------------------------------------------------- demo brain
+SKILL_QUESTIONS = {
+    "terraform": ("How do you use Terraform in your projects? Which commands "
+                  "do you use most, and what is Terraform state?",
+                  ["infrastructure as code", "terraform init/plan/apply",
+                   "state file", "providers/modules"]),
+    "kubernetes": ("Explain Kubernetes in simple words. What are Pods, "
+                   "Deployments and Services?",
+                   ["container orchestration", "pod", "deployment", "service",
+                    "scaling/self-healing"]),
+    "docker": ("What is Docker? How is a Docker image different from a "
+               "container?", ["image", "container", "dockerfile", "portability"]),
+    "aws": ("Which AWS services have you used, and for what?",
+            ["ec2", "s3", "rds", "vpc", "iam", "cloudwatch"]),
+    "jenkins": ("How do you build a CI/CD pipeline in Jenkins?",
+                ["pipeline stages", "build/test/deploy", "jenkinsfile",
+                 "automation"]),
+    "github actions": ("How does GitHub Actions work? Explain workflows, "
+                       "jobs and steps.",
+                       ["workflow yaml", "jobs/steps", "triggers", "runners"]),
+    "argocd": ("What is GitOps, and how does ArgoCD help with deployments?",
+               ["git as source of truth", "sync", "kubernetes", "rollback"]),
+    "helm": ("What is Helm, and why do we use it with Kubernetes?",
+             ["charts", "templates", "values", "release management"]),
+    "eks": ("How did you deploy an application on Amazon EKS?",
+            ["cluster", "node groups", "deployment/service/ingress",
+             "kubectl"]),
+    "ci/cd": ("Explain CI/CD. Why is it important in DevOps?",
+              ["continuous integration", "continuous delivery/deployment",
+               "automation", "fast reliable releases"]),
+    "linux": ("Which Linux commands do you use daily as a DevOps engineer?",
+              ["ls/cd/grep", "systemctl", "permissions chmod/chown",
+               "logs/journalctl"]),
+    "python": ("How do you use Python in your work? Give one example.",
+               ["automation/scripts", "libraries", "example project"]),
+    "java": ("Explain OOP concepts in Java with a small example.",
+             ["class/object", "inheritance", "polymorphism", "encapsulation"]),
+    "sql": ("What is the difference between WHERE and HAVING in SQL?",
+            ["where filters rows", "having filters groups", "group by"]),
+    "react": ("What are components, props and state in React?",
+              ["components", "props", "state/hooks", "virtual dom"]),
+}
+
+
+def demo_questions(profile, role, level, language, count):
+    name = profile.get("name") or "there"
+    skills = [s for s in ((profile.get("skills") or {}).get("all") or [])]
+    projects = profile.get("projects") or []
+    exp = profile.get("experience") or []
+    qs = [{"question": "Tell me about yourself.",
+           "category": "Introduction", "topic": "Introduction",
+           "expected_points": ["name and background", "skills",
+                               "projects/experience", "goal"]}]
+    for proj in projects[:3]:
+        title = proj.get("title") or "your project"
+        tech = ", ".join((proj.get("tech") or [])[:4])
+        qs.append({
+            "question": f"Explain your project \"{title}\". What did you "
+                        f"build, which tools did you use, and what was "
+                        f"your role?",
+            "category": "Project", "topic": title[:40],
+            "expected_points": ["what the project does", "tools used: " + tech,
+                                "your role", "one challenge and solution"]})
+    lowered = {s.lower(): s for s in skills}
+    for key, (q, pts) in SKILL_QUESTIONS.items():
+        if key in lowered or any(key in s.lower() for s in skills):
+            qs.append({"question": q, "category": "Technical",
+                       "topic": lowered.get(key, key.title()),
+                       "expected_points": pts})
+    for s in skills:
+        if len(qs) >= count + 4:
+            break
+        if s.lower() not in SKILL_QUESTIONS:
+            qs.append({"question": f"You have mentioned {s} in your resume. "
+                                   f"How have you used {s} practically?",
+                       "category": "Technical", "topic": s,
+                       "expected_points": [f"what {s} is", "practical use",
+                                           "one example"]})
+    if exp:
+        e = exp[0]
+        qs.append({"question": f"Tell me about your experience as "
+                               f"{e.get('role') or 'your role'}"
+                               f"{' at ' + e['company'] if e.get('company') else ''}. "
+                               f"What did you learn there?",
+                   "category": "Experience", "topic": "Experience",
+                   "expected_points": ["your responsibilities",
+                                       "skills used", "what you learned"]})
+    qs.append({"question": f"Why do you want this {role} role, and why "
+                           f"should we hire you?",
+               "category": "HR", "topic": "HR",
+               "expected_points": ["interest in the role", "your strengths",
+                                   "projects as proof", "willingness to learn"]})
+    qs.append({"question": "Where do you see yourself in the next two years?",
+               "category": "HR", "topic": "HR",
+               "expected_points": ["growth goal", "skills to learn",
+                                   "commitment"]})
+    # Balanced mix: intro first, HR last, projects + technical in between.
+    if len(qs) <= count:
+        return qs
+    intro, hr = qs[0], qs[-2]
+    proj = [q for q in qs[1:-2] if q["category"] == "Project"]
+    tech = [q for q in qs[1:-2] if q["category"] == "Technical"]
+    rest = [q for q in qs[1:-2] if q["category"] not in ("Project", "Technical")]
+    middle, pools = [], [proj, tech, proj, tech, rest, tech, proj, tech]
+    while len(middle) < count - 2 and any(pools):
+        for pool in pools:
+            if pool and len(middle) < count - 2:
+                middle.append(pool.pop(0))
+    return [intro] + middle + [hr]
+
+
+ACKS_GOOD = ["Thank you, that was a good explanation.",
+             "Nice, I liked the detail in that answer.",
+             "Good. That shows practical understanding."]
+ACKS_OK = ["Thank you. Let us move to the next question.",
+           "Okay, understood. Next question.",
+           "Thanks for explaining that."]
+ACKS_SHORT = ["That was quite short. In a real interview, try to explain "
+              "with an example.",
+              "I see. A little more detail would make that answer stronger."]
+
+
+def demo_evaluate(session, question, answer, is_followup):
+    words = len(answer.split())
+    low = answer.lower()
+    expected = question.get("expected_points") or []
+    covered, missing = [], []
+    for pt in expected:
+        keys = [w for w in re.findall(r"[a-z0-9/]+", pt.lower())
+                if len(w) > 3]
+        hit = any(k in low for k in keys) if keys else False
+        (covered if hit else missing).append(pt)
+    coverage = len(covered) / len(expected) if expected else 0.5
+    length_score = min(1.0, words / 60)
+    score = round(max(1.0, min(9.5, 2.5 + coverage * 4.5 + length_score * 3)), 1)
+    if words < 12:
+        score = min(score, 4.0)
+        ack = ACKS_SHORT[session["index"] % len(ACKS_SHORT)]
+    elif score >= 7:
+        ack = ACKS_GOOD[session["index"] % len(ACKS_GOOD)]
+    else:
+        ack = ACKS_OK[session["index"] % len(ACKS_OK)]
+    good = (["You covered: " + "; ".join(covered[:3])] if covered else
+            ["You attempted the question."])
+    if words >= 50:
+        good.append("Good answer length with detail.")
+    miss = (["Add these points: " + "; ".join(missing[:3])] if missing else
+            ["Add one real example from your project to make it stronger."])
+    if words < 30:
+        miss.append("Answer was short — aim for 4-6 sentences.")
+    model = _demo_model_answer(session, question)
+    follow = None
+    if not is_followup and words >= 12:
+        for key in ("terraform", "kubernetes", "eks", "docker", "jenkins",
+                    "argocd", "aws", "ci/cd"):
+            if key in low and key not in question["question"].lower():
+                follow = (f"You mentioned {key.title()}. Can you give one "
+                          f"practical example of how you used it?")
+                break
+    return {"score": score, "acknowledgement": ack, "good_points": good,
+            "missing_points": miss, "model_answer": model,
+            "follow_up": follow}
+
+
+def _demo_model_answer(session, question):
+    p = session["profile"]
+    name = p.get("name") or "I"
+    skills = ", ".join(((p.get("skills") or {}).get("all") or [])[:5])
+    projects = p.get("projects") or []
+    proj = projects[0].get("title") if projects else "my project"
+    cat = question["category"]
+    if cat == "Introduction":
+        return (f"Hello, my name is {name}. I am a {session['level']} "
+                f"candidate for the {session['role']} role. My main skills "
+                f"are {skills}. I have built projects like {proj}, and I am "
+                f"looking for an opportunity to grow as a {session['role']}.")
+    pts = "; ".join(question.get("expected_points") or [])
+    return (f"A strong answer covers: {pts}. Start with a simple definition, "
+            f"then explain how you used it in {proj}, and end with the "
+            f"result. (Demo brain model answer — add a Gemini API key for "
+            f"real AI model answers.)")
+
+
+# ------------------------------------------------------------------ sessions
+def greeting(profile, count):
+    name = (profile.get("name") or "").split(" ")[0] or "there"
+    return (f"Hello {name}, I am Priya. I will ask you {count} questions "
+            f"from your resume. Are you ready?")
+
+
+def start_session(profile, role, level, language, count):
+    count = max(3, min(15, int(count or 5)))
+    used_ai, note = False, None
+    questions = None
+    if api_key():
+        try:
+            questions = ai_questions(profile, role, level, language, count)
+            used_ai = True
+        except Exception:
+            note = ("Real AI could not be reached, so this interview is "
+                    "running on the demo brain.")
+    if not questions:
+        questions = demo_questions(profile, role, level, language, count)
+    sid = uuid.uuid4().hex[:16]
+    SESSIONS[sid] = {
+        "id": sid, "profile": profile, "role": role, "level": level,
+        "language": language, "questions": questions, "index": 0,
+        "pending_followup": None, "followup_done_for": set(),
+        "probed_for": set(), "results": [], "finished": False,
+        "used_ai": used_ai, "created_at": time.time(),
+    }
+    return {"session_id": sid, "greeting": greeting(profile, len(questions)),
+            "total_questions": len(questions), "ai_mode": "real-ai" if used_ai
+            else "demo-brain", "note": note,
+            "question": _public_q(questions[0], 1, len(questions), False)}
+
+
+def _public_q(q, number, total, is_followup):
+    return {"number": number, "total": total, "question": q["question"],
+            "category": q["category"], "topic": q["topic"],
+            "is_followup": is_followup}
+
+
+def answer_session(sid, answer):
+    s = SESSIONS.get(sid)
+    if not s:
+        raise KeyError("Session not found. Please start the interview again.")
+    if s["finished"]:
+        raise ValueError("This interview is already finished.")
+    answer = (answer or "").strip()
+    if not answer:
+        raise ValueError("Please write or speak your answer first.")
+
+    is_followup = s["pending_followup"] is not None
+    q = s["pending_followup"] or s["questions"][s["index"]]
+    used_ai, note = False, None
+    ev = None
+    if api_key():
+        try:
+            ev = ai_evaluate(s, q, answer, is_followup)
+            used_ai = True
+        except Exception:
+            note = ("Real AI could not be reached for this answer, so the "
+                    "demo brain scored it.")
+    if ev is None:
+        ev = demo_evaluate(s, q, answer, is_followup)
+
+    words = len(answer.split())
+    # Gentle probe once on a very short main answer.
+    probe = None
+    if (not is_followup and words < 12
+            and s["index"] not in s["probed_for"]):
+        s["probed_for"].add(s["index"])
+        probe = {"question": "Could you explain a little more, with an "
+                             "example from your project?",
+                 "category": q["category"], "topic": q["topic"],
+                 "expected_points": q.get("expected_points") or []}
+        ev["follow_up"] = None
+
+    s["results"].append({
+        "question": q["question"], "category": q["category"],
+        "topic": q["topic"], "answer": answer, "score": ev["score"],
+        "good_points": ev["good_points"],
+        "missing_points": ev["missing_points"],
+        "model_answer": ev["model_answer"], "is_followup": is_followup,
+        "used_ai": used_ai})
+
+    total = len(s["questions"])
+    next_q, finished, closing = None, False, None
+    follow = probe
+    if follow is None and ev.get("follow_up") and not is_followup \
+            and s["index"] not in s["followup_done_for"] \
+            and len(s["followup_done_for"]) < 2:
+        s["followup_done_for"].add(s["index"])
+        follow = {"question": ev["follow_up"], "category": q["category"],
+                  "topic": q["topic"],
+                  "expected_points": q.get("expected_points") or []}
+
+    if follow is not None:
+        s["pending_followup"] = follow
+        next_q = _public_q(follow, s["index"] + 1, total, True)
+    else:
+        s["pending_followup"] = None
+        s["index"] += 1
+        if s["index"] >= total:
+            finished = True
+            s["finished"] = True
+            name = (s["profile"].get("name") or "").split(" ")[0] or "there"
+            closing = (f"Thank you, {name}. That completes our interview. "
+                       f"Your report card is ready. All the best!")
+            _persist(s)
+        else:
+            next_q = _public_q(s["questions"][s["index"]], s["index"] + 1,
+                               total, False)
+    return {"feedback": {k: ev[k] for k in
+                         ("score", "acknowledgement", "good_points",
+                          "missing_points", "model_answer")},
+            "next_question": next_q, "finished": finished,
+            "closing": closing, "ai_mode": "real-ai" if used_ai
+            else "demo-brain", "note": note}
+
+
+def report(sid):
+    s = SESSIONS.get(sid)
+    if not s:
+        raise KeyError("Session not found.")
+    results = s["results"]
+    if not results:
+        raise ValueError("No answers yet. Please complete the interview first.")
+    overall = round(sum(r["score"] for r in results) / len(results), 1)
+    cats = {}
+    for r in results:
+        cats.setdefault(r["category"], []).append(r["score"])
+    category_scores = {c: round(sum(v) / len(v), 1) for c, v in cats.items()}
+    topics = {}
+    for r in results:
+        topics.setdefault(r["topic"], []).append(r["score"])
+    topic_avg = {t: sum(v) / len(v) for t, v in topics.items()}
+    strong = [t for t, v in sorted(topic_avg.items(), key=lambda x: -x[1])
+              if v >= 7][:4]
+    weak = [t for t, v in sorted(topic_avg.items(), key=lambda x: x[1])
+            if v < 6][:4]
+    rep = {"session_id": sid, "overall_score": overall,
+           "category_scores": category_scores, "strong_topics": strong,
+           "weak_topics": weak, "review": results,
+           "role": s["role"], "level": s["level"],
+           "ai_mode": "real-ai" if s["used_ai"] else "demo-brain"}
+    summary, plan = None, None
+    if api_key() and s["finished"]:
+        try:
+            summary, plan = ai_report_summary(s, rep)
+        except Exception:
+            summary, plan = None, None
+    if not summary:
+        name = (s["profile"].get("name") or "").split(" ")[0] or "You"
+        summary = (f"{name}, you scored {overall}/10. "
+                   + (f"Your strong areas are {', '.join(strong)}. "
+                      if strong else "")
+                   + (f"Focus next on {', '.join(weak)}." if weak else
+                      "Keep practising with detailed, example-based answers."))
+        plan = ([f"Revise {t} and prepare one project example for it."
+                 for t in weak[:2]] +
+                ["Practise answers out loud: definition, example, result.",
+                 "Take one more MockMate interview tomorrow."])[:4]
+    rep["summary"], rep["practice_plan"] = summary, plan
+    return rep
+
+
+def _persist(s):
+    try:
+        rep = report(s["id"])
+        conn = sqlite3.connect(DB_PATH)
+        conn.execute("""CREATE TABLE IF NOT EXISTS interviews(
+            id TEXT PRIMARY KEY, created_at REAL, name TEXT, role TEXT,
+            level TEXT, language TEXT, overall_score REAL, report_json TEXT)""")
+        conn.execute("INSERT OR REPLACE INTO interviews VALUES (?,?,?,?,?,?,?,?)",
+                     (s["id"], s["created_at"], s["profile"].get("name"),
+                      s["role"], s["level"], s["language"],
+                      rep["overall_score"], json.dumps(rep, ensure_ascii=False)))
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass  # persistence must never break the interview
