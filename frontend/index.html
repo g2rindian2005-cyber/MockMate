@@ -1,757 +1,1079 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
 <title>MockMate — Interview from Your Resume</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-  * { margin:0; padding:0; box-sizing:border-box; font-family:'Segoe UI',system-ui,sans-serif; }
-  body { min-height:100vh; color:#eef2ff; overflow-x:hidden;
-    background:radial-gradient(900px 500px at 15% -10%, rgba(124,58,237,.35), transparent 60%),
-               radial-gradient(800px 500px at 90% 0%, rgba(37,99,235,.35), transparent 60%),
-               radial-gradient(700px 600px at 50% 110%, rgba(236,72,153,.22), transparent 60%),
-               #070b1e; }
-  .wrap { max-width:1080px; margin:0 auto; padding:28px 20px 60px; }
-  header { display:flex; align-items:center; justify-content:space-between; margin-bottom:34px; }
-  .logo { font-size:26px; font-weight:800; letter-spacing:.5px; }
-  .logo span { background:linear-gradient(90deg,#38bdf8,#a78bfa,#f472b6);
-    -webkit-background-clip:text; background-clip:text; color:transparent; }
-  .badge { font-size:12px; padding:6px 12px; border-radius:999px;
-    background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.18); }
-  h1 { font-size:clamp(28px,5vw,44px); line-height:1.15; margin-bottom:12px; }
-  h1 .grad { background:linear-gradient(90deg,#38bdf8,#a78bfa,#f472b6);
-    -webkit-background-clip:text; background-clip:text; color:transparent; }
-  .sub { color:#b9c2e0; font-size:17px; max-width:640px; margin-bottom:30px; }
-  .glass { background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.14);
-    border-radius:20px; backdrop-filter:blur(14px);
-    box-shadow:0 20px 50px rgba(0,0,0,.35); }
-  #drop { padding:46px 24px; text-align:center; cursor:pointer; transition:.25s;
-    border:2px dashed rgba(167,139,250,.55); }
-  #drop:hover, #drop.over { border-color:#38bdf8; background:rgba(56,189,248,.08);
-    transform:translateY(-2px); }
-  #drop .icon { font-size:52px; margin-bottom:12px; }
-  #drop h2 { font-size:21px; margin-bottom:6px; }
-  #drop p { color:#b9c2e0; }
-  .btn { display:inline-block; margin-top:18px; padding:12px 26px; border:none; cursor:pointer;
-    border-radius:999px; font-size:15px; font-weight:700; color:#fff;
-    background:linear-gradient(90deg,#2563eb,#7c3aed,#db2777);
-    box-shadow:0 10px 26px rgba(124,58,237,.45); transition:.2s; }
-  .btn:hover { transform:translateY(-2px); box-shadow:0 14px 32px rgba(124,58,237,.6); }
-  #status { display:none; margin-top:22px; padding:18px 22px; text-align:center; }
-  .spinner { width:38px; height:38px; margin:0 auto 12px; border-radius:50%;
-    border:4px solid rgba(255,255,255,.15); border-top-color:#38bdf8;
-    animation:spin .8s linear infinite; }
-  @keyframes spin { to { transform:rotate(360deg); } }
-  #error { display:none; margin-top:22px; padding:16px 22px; color:#fecdd3;
-    background:rgba(244,63,94,.14); border:1px solid rgba(244,63,94,.45); }
-  #result { display:none; margin-top:30px; animation:fadeUp .5s ease both; }
-  @keyframes fadeUp { from { opacity:0; transform:translateY(16px); } to { opacity:1; } }
-  .profile { padding:26px; margin-bottom:22px; }
-  .profile h2 { font-size:28px; }
-  .profile .title { color:#a5b4fc; font-size:16px; margin:4px 0 14px; }
-  .contact { display:flex; flex-wrap:wrap; gap:10px 22px; color:#cbd5f5; font-size:14px; }
-  .contact a { color:#7dd3fc; text-decoration:none; }
-  .summary { margin-top:16px; color:#dbe4ff; line-height:1.65; }
-  .grid { display:grid; grid-template-columns:1fr 1fr; gap:22px; }
-  @media (max-width:760px){ .grid{ grid-template-columns:1fr; } }
-  .card { padding:24px; margin-bottom:22px; transition:.25s; }
-  .card:hover { transform:translateY(-3px); }
-  .card h3 { font-size:18px; margin-bottom:16px; }
-  .card h3 .dot { display:inline-block; width:10px; height:10px; border-radius:50%;
-    margin-right:9px; background:linear-gradient(135deg,#38bdf8,#a78bfa); }
-  .cat { color:#a5b4fc; font-size:13px; font-weight:700; text-transform:uppercase;
-    letter-spacing:.6px; margin:14px 0 8px; }
-  .chips { display:flex; flex-wrap:wrap; gap:8px; }
-  .chip { padding:6px 13px; border-radius:999px; font-size:13.5px; font-weight:600;
-    background:linear-gradient(135deg,rgba(37,99,235,.35),rgba(124,58,237,.35));
-    border:1px solid rgba(167,139,250,.5); }
-  .item { padding:14px 0; border-bottom:1px solid rgba(255,255,255,.09); }
-  .item:last-child { border-bottom:none; }
-  .item h4 { font-size:16px; }
-  .item .meta { color:#93a4d4; font-size:13.5px; margin:3px 0 8px; }
-  .item ul { margin-left:18px; color:#dbe4ff; line-height:1.6; font-size:14.5px; }
-  .tech { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 8px; }
-  .tech span { font-size:12px; padding:3px 10px; border-radius:999px;
-    background:rgba(56,189,248,.16); border:1px solid rgba(56,189,248,.4); color:#bae6fd; }
-  .empty { color:#8b98c4; font-style:italic; }
-  .toolbar { display:flex; gap:12px; flex-wrap:wrap; margin:6px 0 22px; }
-  .ghost { background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.2);
-    color:#eef2ff; box-shadow:none; }
-  pre { display:none; padding:20px; overflow:auto; max-height:520px; font-size:13px;
-    line-height:1.55; color:#c7f9e5; white-space:pre-wrap; word-break:break-word; }
-  footer { text-align:center; color:#7c8ab5; margin-top:40px; font-size:13.5px; }
-  /* Phase 3 */
-  .ai-badge{display:inline-block;padding:6px 14px;border-radius:999px;font-size:13px;font-weight:700}
-  .ai-real{background:rgba(16,185,129,.18);border:1px solid rgba(16,185,129,.6);color:#a7f3d0}
-  .ai-demo{background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.6);color:#fde68a}
-  .setup-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin:18px 0}
-  label.f{display:block;font-size:13px;color:#a5b4fc;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px}
-  select,input[type=text]{width:100%;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.22);color:#eef2ff;font-size:15px}
-  select option{color:#111}
-  .pills{display:flex;gap:8px;flex-wrap:wrap}
-  .pill{padding:9px 16px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#dbe4ff;cursor:pointer;font-weight:600}
-  .pill.on{background:linear-gradient(90deg,#2563eb,#7c3aed);border-color:transparent;color:#fff}
-  #interview,#report{display:none;margin-top:30px;animation:fadeUp .5s ease both}
-  .orb-wrap{text-align:center;padding:26px 10px 8px}
-  .orb{width:150px;height:150px;margin:0 auto;border-radius:50%;position:relative;
-    background:radial-gradient(circle at 35% 30%,#bae6fd,#6366f1 45%,#db2777 90%);
-    box-shadow:0 0 60px rgba(99,102,241,.75),inset 0 0 40px rgba(255,255,255,.35);
-    animation:orbFloat 3.2s ease-in-out infinite}
-  .orb::before,.orb::after{content:'';position:absolute;inset:-16px;border-radius:50%;
-    border:2px solid rgba(56,189,248,.55);animation:ringSpin 7s linear infinite}
-  .orb::after{inset:-30px;border-color:rgba(167,139,250,.4);animation-duration:11s;animation-direction:reverse}
-  @keyframes orbFloat{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-9px) scale(1.03)}}
-  @keyframes ringSpin{from{transform:rotateX(62deg) rotateZ(0)}to{transform:rotateX(62deg) rotateZ(360deg)}}
-  .orb.speaking{box-shadow:0 0 85px rgba(56,189,248,.95),inset 0 0 45px rgba(255,255,255,.5)}
-  .orb.listening{box-shadow:0 0 85px rgba(16,185,129,.9),inset 0 0 45px rgba(255,255,255,.45)}
-  .wave{display:flex;gap:5px;justify-content:center;align-items:flex-end;height:34px;margin-top:20px}
-  .wave i{width:6px;border-radius:3px;background:linear-gradient(180deg,#38bdf8,#a78bfa);height:8px}
-  .wave.on i{animation:wv .7s ease-in-out infinite alternate}
-  .wave i:nth-child(2n){animation-delay:.12s}.wave i:nth-child(3n){animation-delay:.24s}
-  @keyframes wv{from{height:7px}to{height:32px}}
-  #priyaStatus{text-align:center;color:#a5b4fc;font-weight:700;margin-top:8px;min-height:22px}
-  .progress{height:9px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden;margin:16px 0}
-  .progress i{display:block;height:100%;width:0;border-radius:99px;transition:width .5s;
-    background:linear-gradient(90deg,#38bdf8,#a78bfa,#f472b6)}
-  .qtag{display:inline-block;font-size:12px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;
-    padding:5px 12px;border-radius:999px;background:rgba(56,189,248,.18);border:1px solid rgba(56,189,248,.5);color:#bae6fd}
-  #questionText{font-size:clamp(20px,3.4vw,27px);line-height:1.4;margin:14px 0 6px}
-  #transcript{max-height:230px;overflow:auto;margin:16px 0;padding:16px;border-radius:16px;
-    background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.1)}
-  .msg{margin:8px 0;line-height:1.55}
-  .msg b{color:#7dd3fc}.msg.me b{color:#f9a8d4}
-  textarea{width:100%;min-height:110px;padding:14px;border-radius:14px;resize:vertical;
-    background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.22);color:#eef2ff;font-size:15.5px;line-height:1.55}
-  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
-  .btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
-  #feedback{display:none;margin-top:20px;padding:22px}
-  .score-big{font-size:40px;font-weight:900;background:linear-gradient(90deg,#38bdf8,#a78bfa,#f472b6);
-    -webkit-background-clip:text;background-clip:text;color:transparent}
-  .fb-cols{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:12px}
-  @media(max-width:700px){.fb-cols{grid-template-columns:1fr}}
-  .good h4{color:#6ee7b7}.miss h4{color:#fda4af}
-  .model{margin-top:16px;padding:16px;border-radius:14px;background:rgba(56,189,248,.1);
-    border:1px solid rgba(56,189,248,.35);line-height:1.65}
-  .ring-wrap{text-align:center;padding:10px}
-  .ring{width:170px;height:170px;margin:0 auto;border-radius:50%;display:grid;place-items:center;
-    background:conic-gradient(#38bdf8 calc(var(--p)*1%),rgba(255,255,255,.1) 0);--p:0;transition:--p 1s}
-  .ring>div{width:132px;height:132px;border-radius:50%;background:#0b1130;display:grid;place-items:center;text-align:center}
-  .confetti{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:50}
-  .confetti i{position:absolute;top:-14px;width:9px;height:14px;opacity:.95;animation:fall 2.8s ease-in forwards}
-  @keyframes fall{to{transform:translateY(105vh) rotate(720deg);opacity:.2}}
-  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+:root{--bg:#060b1d;--bg2:#0a1230;--card:#0e1838;--card2:#121f47;--line:rgba(148,170,255,.16);--text:#f2f5ff;--muted:#a7b3d6;--muted2:#7e8db8;--cyan:#22d3ee;--violet:#8b5cf6;--pink:#ec4899;--orange:#fb923c;--green:#34d399;--yellow:#facc15;--red:#fb7185}
+body{margin:0;font-family:"Plus Jakarta Sans",system-ui,sans-serif;background:radial-gradient(900px 500px at 85% -10%,rgba(139,92,246,.35),transparent 60%),radial-gradient(800px 500px at -10% 20%,rgba(34,211,238,.22),transparent 55%),linear-gradient(160deg,var(--bg),var(--bg2) 55%,#0b0f2a);color:var(--text);min-height:100vh;padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
+h1,h2,h3{font-family:Sora,sans-serif;margin:0;line-height:1.15}
+p{margin:0}button{font:inherit;cursor:pointer;min-height:40px}button:disabled{opacity:.45;cursor:not-allowed}
+a{color:var(--cyan)}
+.layout{display:flex;min-height:100vh}
+/* Sidebar */
+.sidebar{width:248px;flex:0 0 248px;padding:22px 16px;border-right:1px solid var(--line);background:rgba(7,12,32,.72);backdrop-filter:blur(10px);position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:18px}
+.logo{display:flex;align-items:center;gap:11px;padding:2px 6px}
+.logo-mark{width:42px;height:42px;border-radius:13px;background:linear-gradient(135deg,var(--cyan),var(--violet) 55%,var(--pink));display:grid;place-items:center;font-family:Sora;font-weight:800;font-size:19px;color:#fff;box-shadow:0 8px 24px rgba(139,92,246,.45)}
+.logo b{font-family:Sora;font-size:19px;display:block}.logo small{color:var(--muted);font-size:11.5px}
+.demo-badge{margin-left:auto;background:rgba(250,204,21,.15);color:var(--yellow);border:1px solid rgba(250,204,21,.4);font-size:10.5px;font-weight:800;letter-spacing:.08em;padding:3px 8px;border-radius:99px}
+.nav{display:flex;flex-direction:column;gap:6px}
+.nav button{display:flex;align-items:center;gap:11px;text-align:left;background:transparent;border:1px solid transparent;color:var(--muted);padding:11px 13px;border-radius:13px;font-weight:700;font-size:14.5px;transition:.18s}
+.nav button svg{width:19px;height:19px;flex:0 0 19px}
+.nav button:hover{color:#fff;background:rgba(148,170,255,.08)}
+.nav button.active{color:#fff;background:linear-gradient(90deg,rgba(34,211,238,.18),rgba(139,92,246,.22));border-color:var(--line)}
+.side-card{margin-top:auto;background:linear-gradient(150deg,rgba(34,211,238,.16),rgba(236,72,153,.14));border:1px solid var(--line);border-radius:18px;padding:16px}
+.side-card b{font-size:14px}.side-card p{color:var(--muted);font-size:12.5px;line-height:1.55;margin-top:6px}
+.side-user{display:flex;gap:10px;align-items:center;padding:4px 6px}
+.avatar{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,var(--orange),var(--pink));display:grid;place-items:center;font-weight:800;font-size:14px}
+.side-user b{font-size:13.5px;display:block}.side-user small{color:var(--muted);font-size:11.5px}
+/* Main */
+main{flex:1;min-width:0;padding:26px 30px 60px;max-width:1180px;margin:0 auto;width:100%}
+.view{display:none;animation:fade .35s ease}.view.on{display:block}
+@keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.eyebrow{color:var(--cyan);font-weight:800;font-size:12px;letter-spacing:.14em;text-transform:uppercase}
+.hero{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:26px;padding:34px;background:linear-gradient(120deg,rgba(34,211,238,.16),rgba(139,92,246,.20) 48%,rgba(236,72,153,.16)),var(--card)}
+.hero h1{font-size:clamp(28px,4.4vw,44px);max-width:640px;margin:10px 0 12px}
+.grad{background:linear-gradient(90deg,var(--cyan),#a78bfa,var(--pink));-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{color:#c6d0f2;line-height:1.65;max-width:600px;font-size:15.5px}
+.hero-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}
+.btn{border:none;border-radius:14px;padding:13px 20px;font-weight:800;font-size:14.5px;color:#fff;background:linear-gradient(90deg,#0891b2,var(--violet) 60%,var(--pink));box-shadow:0 10px 26px rgba(139,92,246,.38);transition:.18s}
+.btn:hover{transform:translateY(-1px);box-shadow:0 14px 30px rgba(139,92,246,.5)}
+.btn.ghost{background:rgba(148,170,255,.1);border:1px solid var(--line);box-shadow:none;color:var(--text)}
+.btn.small{padding:10px 16px;font-size:13.5px;border-radius:12px}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:26px}
+.step{background:rgba(6,11,29,.45);border:1px solid var(--line);border-radius:16px;padding:14px}
+.step i{font-style:normal;font-family:Sora;font-weight:800;font-size:13px;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;color:#fff;margin-bottom:9px}
+.step b{font-size:13.5px;display:block}.step span{color:var(--muted);font-size:12px;line-height:1.5;display:block;margin-top:3px}
+.grid{display:grid;gap:16px;margin-top:18px}
+.stats{grid-template-columns:repeat(4,1fr)}
+.stat{border-radius:20px;padding:19px;border:1px solid var(--line);color:#fff;position:relative;overflow:hidden}
+.stat small{font-size:12px;font-weight:700;opacity:.9;text-transform:uppercase;letter-spacing:.07em}
+.stat b{font-family:Sora;font-size:31px;display:block;margin:6px 0 2px}
+.stat span{font-size:12.5px;opacity:.92}
+.s1{background:linear-gradient(135deg,#0e7490,#2563eb)}.s2{background:linear-gradient(135deg,#7c3aed,#db2777)}.s3{background:linear-gradient(135deg,#ea580c,#e11d48)}.s4{background:linear-gradient(135deg,#059669,#0d9488)}
+.cols{grid-template-columns:1.55fr 1fr}
+.card{background:linear-gradient(170deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:22px;padding:22px}
+.card h2{font-size:18px}.card .sub{color:var(--muted);font-size:13px;margin-top:5px;line-height:1.55}
+.card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.tag{font-size:11px;font-weight:800;padding:4px 9px;border-radius:99px;background:rgba(250,204,21,.13);color:var(--yellow);border:1px solid rgba(250,204,21,.35)}
+.recent{margin-top:14px;display:flex;flex-direction:column}
+.recent-row{display:flex;align-items:center;gap:13px;padding:13px 4px;border-top:1px solid var(--line)}
+.recent-row:first-child{border-top:none}
+.r-icon{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-family:Sora;font-weight:800;font-size:13px;color:#fff;flex:0 0 40px}
+.recent-row b{font-size:14px;display:block}.recent-row small{color:var(--muted);font-size:12px}
+.score-pill{margin-left:auto;font-family:Sora;font-weight:800;padding:6px 12px;border-radius:99px;font-size:13px}
+.good{background:rgba(52,211,153,.15);color:var(--green)}.mid{background:rgba(250,204,21,.14);color:var(--yellow)}.low{background:rgba(251,113,133,.14);color:var(--red)}
+.weak{margin-top:14px;display:flex;flex-direction:column;gap:14px}
+.weak-row b{font-size:13.5px;display:flex;justify-content:space-between}.weak-row b span{color:var(--muted)}
+.bar{height:8px;border-radius:99px;background:rgba(148,170,255,.14);margin-top:7px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--orange),var(--pink));transition:width .8s ease}
+.bar.cyan i{background:linear-gradient(90deg,var(--cyan),var(--violet))}
+.bar.green i{background:linear-gradient(90deg,var(--green),var(--cyan))}
+/* Upload */
+.page-head{margin-bottom:18px}.page-head h1{font-size:clamp(24px,3.4vw,34px);margin:8px 0 8px}.page-head p{color:var(--muted);line-height:1.6;max-width:640px;font-size:14.5px}
+.drop{border:2px dashed rgba(34,211,238,.45);border-radius:24px;padding:38px 22px;text-align:center;background:radial-gradient(500px 220px at 50% 0%,rgba(34,211,238,.14),transparent),var(--card);transition:.18s}
+.drop.drag{border-color:var(--pink);background:radial-gradient(500px 220px at 50% 0%,rgba(236,72,153,.18),transparent),var(--card)}
+.drop-icon{width:66px;height:66px;margin:0 auto 14px;border-radius:20px;background:linear-gradient(135deg,var(--cyan),var(--violet));display:grid;place-items:center;box-shadow:0 12px 28px rgba(34,211,238,.35)}
+.drop-icon svg{width:30px;height:30px}
+.drop h2{font-size:20px}.drop p{color:var(--muted);font-size:13.5px;margin:8px auto 18px;max-width:440px;line-height:1.6}
+.drop .row{display:flex;gap:11px;justify-content:center;flex-wrap:wrap}
+.file-note{margin-top:14px;font-size:12.5px;color:var(--muted2)}
+.parsing{display:none;margin-top:18px}.parsing.on{display:block}
+.parse-step{display:flex;gap:11px;align-items:center;padding:10px 4px;color:var(--muted);font-size:14px;font-weight:600}
+.parse-step .dot{width:24px;height:24px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:12px;flex:0 0 24px}
+.parse-step.doing{color:#fff}.parse-step.doing .dot{border-color:var(--cyan);border-top-color:transparent;animation:spin .7s linear infinite}
+.parse-step.done{color:var(--green)}.parse-step.done .dot{border-color:var(--green);background:rgba(52,211,153,.15)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.profile{display:none;margin-top:18px}.profile.on{display:block;animation:fade .4s ease}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{padding:7px 13px;border-radius:99px;font-size:13px;font-weight:700;border:1px solid var(--line);background:rgba(34,211,238,.1);color:#bae6fd}
+.chip:nth-child(3n){background:rgba(139,92,246,.16);color:#ddd6fe}.chip:nth-child(4n){background:rgba(236,72,153,.13);color:#fbcfe8}.chip:nth-child(5n){background:rgba(251,146,60,.13);color:#fed7aa}
+.proj{padding:14px 0;border-top:1px solid var(--line)}.proj:first-of-type{border-top:none}
+.proj b{font-size:14.5px}.proj p{color:var(--muted);font-size:13px;line-height:1.6;margin-top:4px}
+.proj .meta{color:var(--cyan);font-size:12px;font-weight:700;margin-top:5px}
+label.flabel{font-size:12px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);display:block;margin:20px 0 10px}
+label.flabel:first-child{margin-top:0}
+.pills{display:flex;flex-wrap:wrap;gap:9px}
+.pill{border:1px solid var(--line);background:rgba(148,170,255,.07);color:var(--muted);border-radius:13px;padding:11px 16px;font-weight:700;font-size:14px;transition:.15s}
+.pill:hover{color:#fff}.pill.sel{color:#fff;background:linear-gradient(90deg,rgba(34,211,238,.25),rgba(139,92,246,.3));border-color:rgba(34,211,238,.55)}
+.pill small{display:block;font-size:11px;font-weight:600;opacity:.8;margin-top:2px}
+select.voice-picker{width:100%;max-width:520px;background:rgba(6,11,29,.65);border:1px solid var(--line);border-radius:13px;color:var(--text);padding:12px 14px;font:inherit;font-size:14px;font-weight:600}
+select.voice-picker:focus{outline:2px solid rgba(34,211,238,.55)}
+.notice{margin-top:18px;border:1px solid rgba(250,204,21,.35);background:rgba(250,204,21,.08);color:#fde68a;border-radius:14px;padding:13px 16px;font-size:13px;line-height:1.6}
+/* Interview */
+.room-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+.room-top .who{display:flex;gap:11px;align-items:center}
+.ai-face{width:46px;height:46px;border-radius:50%;background:conic-gradient(from 40deg,var(--cyan),var(--violet),var(--pink),var(--cyan));display:grid;place-items:center;animation:pulse 2.4s ease-in-out infinite}
+.ai-face i{width:36px;height:36px;border-radius:50%;background:#0b1434;display:grid;place-items:center;font-style:normal;font-family:Sora;font-weight:800;font-size:13px}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(139,92,246,.45)}50%{box-shadow:0 0 0 10px rgba(139,92,246,0)}}
+.room-top b{display:block;font-size:15px}.room-top small{color:var(--muted);font-size:12.5px}
+.timer{margin-left:auto;font-family:Sora;font-weight:800;font-size:17px;background:rgba(148,170,255,.1);border:1px solid var(--line);padding:9px 15px;border-radius:12px}
+.progress{height:10px;border-radius:99px;background:rgba(148,170,255,.14);overflow:hidden;margin-bottom:18px}
+.progress i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,var(--cyan),var(--violet),var(--pink));transition:width .5s ease}
+.voice-bar{display:none;align-items:center;gap:14px;flex-wrap:wrap;border:1px solid rgba(34,211,238,.4);background:linear-gradient(90deg,rgba(34,211,238,.12),rgba(139,92,246,.14),rgba(236,72,153,.1));border-radius:18px;padding:14px 16px;margin-bottom:16px}
+.voice-bar.on{display:flex}
+.wave{display:flex;align-items:center;gap:3.5px;height:34px;flex:0 0 auto}
+.wave i{width:4.5px;height:8px;border-radius:99px;background:linear-gradient(180deg,var(--cyan),var(--pink));transition:height .2s}
+.voice-bar.speaking .wave i{animation:waveb .65s ease-in-out infinite}
+.voice-bar.listening .wave i{animation:waveb 1.15s ease-in-out infinite;background:linear-gradient(180deg,var(--green),var(--cyan))}
+.wave i:nth-child(2){animation-delay:.08s}.wave i:nth-child(3){animation-delay:.16s}.wave i:nth-child(4){animation-delay:.24s}.wave i:nth-child(5){animation-delay:.32s}.wave i:nth-child(6){animation-delay:.4s}.wave i:nth-child(7){animation-delay:.48s}
+@keyframes waveb{0%,100%{height:8px}50%{height:30px}}
+.voice-status{flex:1;min-width:180px}.voice-status b{font-size:15px;display:block}.voice-status small{color:var(--muted);font-size:12.5px;line-height:1.5;display:block;margin-top:2px}
+.voice-actions{display:flex;gap:9px;flex-wrap:wrap}
+/* Interviewer transcript */
+.transcript{border:1px solid var(--line);border-radius:22px;padding:18px;margin-bottom:16px;background:linear-gradient(170deg,rgba(18,31,71,.75),rgba(14,24,56,.75));max-height:340px;overflow-y:auto}
+.transcript h2{font-size:15px;margin-bottom:4px}.transcript .sub{color:var(--muted);font-size:12.5px;margin-bottom:12px}
+.msg{display:flex;gap:10px;margin-top:12px;align-items:flex-end}
+.msg .m-avatar{width:32px;height:32px;border-radius:50%;flex:0 0 32px;display:grid;place-items:center;font-family:Sora;font-weight:800;font-size:12px;color:#fff;background:linear-gradient(135deg,var(--cyan),var(--violet) 60%,var(--pink))}
+.msg .bubble{max-width:82%;padding:11px 14px;border-radius:16px 16px 16px 5px;background:rgba(148,170,255,.12);border:1px solid var(--line);font-size:14px;line-height:1.65;color:#e6ecff}
+.msg .bubble b.who{display:block;font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--cyan);margin-bottom:4px}
+.msg.candidate{flex-direction:row-reverse}
+.msg.candidate .m-avatar{background:linear-gradient(135deg,var(--orange),var(--pink))}
+.msg.candidate .bubble{border-radius:16px 16px 5px 16px;background:linear-gradient(135deg,rgba(34,211,238,.22),rgba(139,92,246,.25))}
+.msg.candidate .bubble b.who{color:#fbcfe8;text-align:right}
+.cat.Followup{background:linear-gradient(90deg,#b45309,#db2777)}
+.q-meta{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.cat{font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:5px 11px;border-radius:99px;color:#fff}
+.cat.Introduction{background:linear-gradient(90deg,#0891b2,#2563eb)}.cat.Project{background:linear-gradient(90deg,#7c3aed,#db2777)}.cat.Technical{background:linear-gradient(90deg,#ea580c,#e11d48)}.cat.HR{background:linear-gradient(90deg,#059669,#0d9488)}
+.q-count{color:var(--muted);font-size:13px;font-weight:700}
+.q-text{font-family:Sora;font-size:clamp(19px,2.8vw,25px);line-height:1.4;font-weight:700}
+.q-hint{color:var(--muted);font-size:13px;margin-top:9px;line-height:1.6}
+textarea{width:100%;min-height:150px;margin-top:18px;background:rgba(6,11,29,.55);border:1px solid var(--line);border-radius:16px;color:var(--text);padding:16px;font:inherit;font-size:15px;line-height:1.65;resize:vertical}
+textarea:focus{outline:2px solid rgba(34,211,238,.55);border-color:transparent}
+.answer-row{display:flex;gap:11px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.mic-note{color:var(--muted2);font-size:12.5px}
+.word-count{color:var(--muted2);font-size:12.5px;margin-left:auto}
+.feedback{display:none;margin-top:18px}.feedback.on{display:block;animation:fade .4s ease}
+.fb-score{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.fb-num{font-family:Sora;font-size:42px;font-weight:800}
+.fb-num small{font-size:17px;color:var(--muted)}
+.fb-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.fb-box{border-radius:16px;padding:16px;border:1px solid var(--line)}
+.fb-box.good-box{background:rgba(52,211,153,.07)}.fb-box.miss-box{background:rgba(251,146,60,.07)}
+.fb-box h3{font-size:14px;margin-bottom:9px}.fb-box ul{margin:0;padding-left:18px;color:#c6d0f2;font-size:13.5px;line-height:1.75}
+.model{margin-top:16px;border-radius:16px;padding:17px;background:linear-gradient(140deg,rgba(34,211,238,.1),rgba(139,92,246,.12));border:1px solid var(--line)}
+.model h3{font-size:14px;margin-bottom:8px}.model p{color:#dbe4ff;font-size:14px;line-height:1.75}
+/* Report */
+.report-top{display:grid;grid-template-columns:280px 1fr;gap:16px}
+.ring-wrap{text-align:center}
+.ring{position:relative;width:190px;height:190px;margin:8px auto}
+.ring svg{transform:rotate(-90deg)}
+.ring-center{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.ring-center b{font-family:Sora;font-size:44px}.ring-center span{color:var(--muted);font-size:12.5px;font-weight:700}
+.verdict{font-size:15px;line-height:1.65;color:#c6d0f2;margin-top:6px}
+.cat-row{margin-top:15px}.cat-row b{font-size:13.5px;display:flex;justify-content:space-between}.cat-row b span{color:var(--muted)}
+.review-item{border-top:1px solid var(--line);padding:14px 0}
+.review-item:first-of-type{border-top:none}
+.review-item summary{cursor:pointer;font-weight:700;font-size:14.5px;line-height:1.55;min-height:36px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.review-item .body{color:var(--muted);font-size:13.5px;line-height:1.75;margin-top:9px}
+.review-item .body b{color:var(--text)}
+.plan-list{margin:12px 0 0;padding-left:20px;color:#c6d0f2;font-size:14px;line-height:1.9}
+/* Practice */
+.topics{grid-template-columns:repeat(3,1fr)}
+.topic{border-radius:22px;padding:22px;border:1px solid var(--line);text-align:left;color:#fff;width:100%;transition:.18s}
+.topic:hover{transform:translateY(-3px)}
+.topic h3{font-size:18px}.topic p{font-size:13px;opacity:.92;line-height:1.6;margin-top:7px}
+.topic .t-meta{display:flex;justify-content:space-between;margin-top:16px;font-size:12.5px;font-weight:800}
+.t1{background:linear-gradient(140deg,#6d28d9,#312e81)}.t2{background:linear-gradient(140deg,#0369a1,#164e63)}.t3{background:linear-gradient(140deg,#be185d,#7f1d1d)}.t4{background:linear-gradient(140deg,#b45309,#78350f)}.t5{background:linear-gradient(140deg,#047857,#134e4a)}.t6{background:linear-gradient(140deg,#1d4ed8,#581c87)}
+footer{color:var(--muted2);font-size:12.5px;text-align:center;margin-top:34px;line-height:1.7}
+@media(max-width:900px){
+ .layout{flex-direction:column}
+ .sidebar{width:100%;flex:none;height:auto;position:static;padding:14px 16px 10px;border-right:none;border-bottom:1px solid var(--line)}
+ .nav{flex-direction:row;flex-wrap:wrap}.nav button{padding:9px 12px;font-size:13.5px}
+ .side-card,.side-user{display:none}
+ main{padding:18px 15px 50px}
+ .steps{grid-template-columns:1fr 1fr}.stats{grid-template-columns:1fr 1fr}
+ .cols,.report-top,.fb-cols{grid-template-columns:1fr}
+ .topics{grid-template-columns:1fr}
+ .hero{padding:24px 19px}
+}
+@media(max-width:480px){.steps,.stats{grid-template-columns:1fr}.timer{margin-left:0}}
+
+/* ===== 3D / trending visual layer ===== */
+::selection{background:rgba(139,92,246,.55);color:#fff}
+html{scrollbar-color:#7c3aed #070d24;scrollbar-width:thin}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:#070d24}
+::-webkit-scrollbar-thumb{background:linear-gradient(180deg,var(--cyan),var(--violet),var(--pink));border-radius:99px;border:2px solid #070d24}
+body{overflow-x:hidden}
+.aurora{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+.aurora::after{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(148,170,255,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(148,170,255,.07) 1px,transparent 1px);background-size:46px 46px;-webkit-mask-image:radial-gradient(75% 60% at 50% 0%,#000 30%,transparent 100%);mask-image:radial-gradient(75% 60% at 50% 0%,#000 30%,transparent 100%)}
+.blob{position:absolute;border-radius:50%;filter:blur(72px);opacity:.5;will-change:transform}
+.blob.b1{width:560px;height:560px;left:-160px;top:-220px;background:radial-gradient(circle at 35% 35%,#22d3ee,#2563eb 65%,transparent 72%);animation:drift1 19s ease-in-out infinite alternate}
+.blob.b2{width:640px;height:640px;right:-220px;top:-180px;background:radial-gradient(circle at 40% 40%,#a855f7,#6d28d9 62%,transparent 72%);animation:drift2 23s ease-in-out infinite alternate}
+.blob.b3{width:520px;height:520px;left:38%;bottom:-340px;background:radial-gradient(circle at 40% 40%,#ec4899,#9d174d 65%,transparent 72%);opacity:.34;animation:drift1 27s ease-in-out infinite alternate-reverse}
+@keyframes drift1{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(90px,70px,0) scale(1.14)}}
+@keyframes drift2{from{transform:translate3d(0,0,0) scale(1.08)}to{transform:translate3d(-110px,90px,0) scale(.94)}}
+.layout{position:relative;z-index:1}
+.sidebar{background:linear-gradient(180deg,rgba(10,17,44,.78),rgba(7,12,32,.66));backdrop-filter:blur(18px) saturate(150%);-webkit-backdrop-filter:blur(18px) saturate(150%);box-shadow:18px 0 50px rgba(0,0,0,.22)}
+.logo-mark{transform:perspective(300px) rotateX(8deg) rotateY(-10deg);animation:logoFloat 5s ease-in-out infinite}
+@keyframes logoFloat{0%,100%{transform:perspective(300px) rotateX(8deg) rotateY(-10deg) translateY(0)}50%{transform:perspective(300px) rotateX(-4deg) rotateY(9deg) translateY(-3px)}}
+.logo b{background:linear-gradient(90deg,#fff,#a5f3fc,#ddd6fe,#fbcfe8,#fff);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:gradMove 7s linear infinite}
+.nav button{transition:transform .22s ease,background .22s,color .22s,border-color .22s}
+.nav button:hover{transform:translateX(4px)}
+.nav button.active{box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 10px 26px rgba(76,29,149,.28)}
+.card,.transcript,.drop{background:linear-gradient(160deg,rgba(28,42,92,.72),rgba(13,22,54,.68));backdrop-filter:blur(16px) saturate(145%);-webkit-backdrop-filter:blur(16px) saturate(145%);box-shadow:0 24px 55px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.09)}
+.hero{background:linear-gradient(120deg,rgba(34,211,238,.18),rgba(139,92,246,.22) 48%,rgba(236,72,153,.17)),rgba(13,22,54,.72);backdrop-filter:blur(18px) saturate(150%);-webkit-backdrop-filter:blur(18px) saturate(150%);box-shadow:0 30px 70px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.12)}
+.grad{background:linear-gradient(90deg,var(--cyan),#a78bfa,var(--pink),#fbbf24,var(--cyan));background-size:240% 100%;-webkit-background-clip:text;background-clip:text;animation:gradMove 6s linear infinite}
+@keyframes gradMove{to{background-position:240% 0}}
+.hero-shapes{position:absolute;inset:0;pointer-events:none;perspective:900px}
+.fshape{position:absolute;display:grid;place-items:center;font-family:Sora;font-weight:800;color:#fff;border:1px solid rgba(255,255,255,.28);background:linear-gradient(145deg,rgba(255,255,255,.20),rgba(255,255,255,.05));backdrop-filter:blur(10px);box-shadow:0 22px 42px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.35);translate:calc(var(--px,0)*16px) calc(var(--py,0)*12px);animation:float3d 6s ease-in-out infinite}
+.fshape.cube{width:74px;height:74px;right:7%;top:34px;border-radius:20px;font-size:15px;transform:rotateX(18deg) rotateY(-22deg) rotateZ(8deg)}
+.fshape.ring3d{width:104px;height:104px;right:19%;top:118px;border-radius:50%;background:transparent;border:10px solid rgba(34,211,238,.42);box-shadow:0 0 34px rgba(34,211,238,.35),inset 0 0 24px rgba(139,92,246,.35);animation-duration:8s}
+.fshape.chip3d{padding:11px 16px;right:5.5%;top:168px;border-radius:99px;font-size:13px;animation-delay:-2s}
+.fshape.chip3d.c2{right:22%;top:52px;animation-delay:-4s}
+.fshape.dot3d{width:18px;height:18px;right:31%;top:190px;border-radius:50%;background:radial-gradient(circle at 32% 30%,#fff,#ec4899 58%,#831843);animation-delay:-1s}
+@keyframes float3d{0%,100%{transform:rotateX(14deg) rotateY(-18deg) translateY(0)}50%{transform:rotateX(-8deg) rotateY(14deg) translateY(-16px)}}
+.hero>*:not(.hero-shapes){position:relative;z-index:1}
+.step{background:rgba(7,13,36,.52);backdrop-filter:blur(12px);box-shadow:inset 0 1px 0 rgba(255,255,255,.08);transition:transform .25s ease,border-color .25s}
+.step:hover{transform:translateY(-4px) rotateX(3deg);border-color:rgba(34,211,238,.45)}
+.btn{position:relative;overflow:hidden;isolation:isolate;transition:transform .2s ease,box-shadow .25s ease}
+.btn::after{content:"";position:absolute;top:-40%;bottom:-40%;left:-30%;width:42%;z-index:1;background:linear-gradient(100deg,transparent,rgba(255,255,255,.45),transparent);transform:translateX(-220%) skewX(-18deg);transition:transform .65s ease;pointer-events:none}
+.btn:hover::after{transform:translateX(430%) skewX(-18deg)}
+.btn:hover{transform:translateY(-2px) scale(1.015)}
+.btn:active{transform:translateY(0) scale(.985)}
+.pill{transition:transform .2s ease,background .2s,color .2s,border-color .2s,box-shadow .2s}
+.pill:hover{transform:translateY(-2px)}
+.pill.sel{box-shadow:0 12px 28px rgba(76,29,149,.30),inset 0 1px 0 rgba(255,255,255,.16)}
+.tilt{position:relative;overflow:hidden;transform-style:preserve-3d;transition:transform .28s ease,box-shadow .28s ease}
+.tilt::after{content:"";position:absolute;inset:0;border-radius:inherit;background:radial-gradient(430px circle at var(--mx,50%) var(--my,50%),rgba(255,255,255,.30),rgba(255,255,255,.06) 34%,transparent 48%);opacity:0;transition:opacity .25s;pointer-events:none;z-index:2}
+.tilt:hover::after{opacity:1}
+.stat.tilt>*{transform:translateZ(26px)}
+.topic.tilt>*{transform:translateZ(22px)}
+.stat{box-shadow:0 22px 44px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.22)}
+.topic{box-shadow:0 22px 44px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.20)}
+.view.on .enter{animation:rise3d .72s cubic-bezier(.2,.75,.25,1) backwards;animation-delay:var(--d,0ms)}
+@keyframes rise3d{from{opacity:0;transform:perspective(950px) translateY(26px) rotateX(7deg) scale(.985)}to{opacity:1;transform:perspective(950px) translateY(0) rotateX(0) scale(1)}}
+.skeleton{margin-top:16px;display:grid;gap:10px}
+.skeleton i{display:block;height:14px;border-radius:99px;background:linear-gradient(100deg,rgba(148,170,255,.10) 30%,rgba(255,255,255,.28) 50%,rgba(148,170,255,.10) 70%);background-size:220% 100%;animation:shimmer 1.25s linear infinite}
+.skeleton i:nth-child(2){width:78%}.skeleton i:nth-child(3){width:58%}
+@keyframes shimmer{to{background-position:-220% 0}}
+.chip{animation:chipPop .45s cubic-bezier(.2,.9,.3,1.35) backwards;animation-delay:calc(var(--i,0)*45ms)}
+@keyframes chipPop{from{opacity:0;transform:translateY(10px) scale(.85)}to{opacity:1;transform:none}}
+/* Priya 3D orb */
+.room-top{perspective:800px}
+.ai-face{width:68px;height:68px;flex:0 0 68px;position:relative;background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.75),rgba(34,211,238,.55) 26%,rgba(139,92,246,.72) 58%,rgba(236,72,153,.78));box-shadow:0 16px 38px rgba(139,92,246,.45),0 0 0 1px rgba(255,255,255,.18),inset 0 -12px 24px rgba(0,0,0,.25);animation:orbFloat 4.6s ease-in-out infinite;transition:box-shadow .35s ease}
+.ai-face i{width:46px;height:46px;background:rgba(8,14,40,.72);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.22);font-size:16px;position:relative;z-index:3;box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+.orb-ring{position:absolute;inset:-7px;border-radius:50%;border:2px solid rgba(34,211,238,.65);border-top-color:transparent;border-bottom-color:rgba(236,72,153,.75);transform:rotateX(68deg) rotateZ(0);animation:ringSpin 3.4s linear infinite;z-index:2;pointer-events:none}
+.orb-ring.r2{inset:-13px;border-color:rgba(167,139,250,.48);border-left-color:transparent;border-right-color:rgba(34,211,238,.7);animation:ringSpinY 5.2s linear infinite reverse}
+.orb-ring.r3{inset:3px;border:1px dashed rgba(255,255,255,.42);animation:ringSpin 9s linear infinite reverse}
+@keyframes ringSpin{from{transform:rotateX(68deg) rotateZ(0)}to{transform:rotateX(68deg) rotateZ(360deg)}}
+@keyframes ringSpinY{from{transform:rotateY(66deg) rotateZ(0)}to{transform:rotateY(66deg) rotateZ(360deg)}}
+@keyframes orbFloat{0%,100%{transform:translateY(0) rotateY(-6deg)}50%{transform:translateY(-5px) rotateY(7deg)}}
+.orb-wave{position:absolute;left:50%;bottom:5px;transform:translateX(-50%);display:flex;gap:2.5px;align-items:flex-end;height:14px;z-index:4}
+.orb-wave b{width:3px;height:5px;border-radius:99px;background:#fff;box-shadow:0 0 8px rgba(255,255,255,.8)}
+.ai-face[data-state="speaking"]{box-shadow:0 18px 44px rgba(34,211,238,.48),0 0 42px rgba(139,92,246,.55),inset 0 -12px 24px rgba(0,0,0,.22)}
+.ai-face[data-state="speaking"] .orb-wave b{animation:orbBar .55s ease-in-out infinite}
+.ai-face[data-state="listening"]{box-shadow:0 18px 44px rgba(52,211,153,.42),0 0 42px rgba(34,211,238,.45),inset 0 -12px 24px rgba(0,0,0,.22)}
+.ai-face[data-state="listening"] .orb-ring{border-color:rgba(52,211,153,.7);border-top-color:transparent}
+.ai-face[data-state="listening"] .orb-wave b{background:#a7f3d0;animation:orbBar 1.05s ease-in-out infinite}
+.ai-face[data-state="thinking"]{box-shadow:0 18px 44px rgba(251,191,36,.40),0 0 42px rgba(236,72,153,.42),inset 0 -12px 24px rgba(0,0,0,.22)}
+.ai-face[data-state="thinking"] .orb-ring{animation-duration:1.15s;border-color:rgba(251,191,36,.78);border-top-color:transparent}
+.ai-face[data-state="thinking"] .orb-wave b{background:#fde68a;animation:orbBar .8s ease-in-out infinite}
+.orb-wave b:nth-child(2){animation-delay:.09s}.orb-wave b:nth-child(3){animation-delay:.18s}.orb-wave b:nth-child(4){animation-delay:.27s}.orb-wave b:nth-child(5){animation-delay:.36s}
+@keyframes orbBar{0%,100%{height:4px}50%{height:14px}}
+.voice-bar{backdrop-filter:blur(16px) saturate(150%);box-shadow:0 20px 44px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.10)}
+.msg .bubble{box-shadow:0 12px 28px rgba(0,0,0,.20),inset 0 1px 0 rgba(255,255,255,.08);animation:msgIn .45s cubic-bezier(.2,.8,.3,1.15) backwards}
+@keyframes msgIn{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
+.progress{box-shadow:inset 0 2px 6px rgba(0,0,0,.35)}
+.progress i{position:relative;background:linear-gradient(90deg,var(--cyan),var(--violet),var(--pink),var(--cyan));background-size:220% 100%;animation:gradMove 3.5s linear infinite;box-shadow:0 0 18px rgba(139,92,246,.65)}
+.ring{filter:drop-shadow(0 16px 30px rgba(139,92,246,.35))}
+#ringArc{transition:stroke-dashoffset 1.5s cubic-bezier(.2,.75,.25,1)}
+.confetti{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:999}
+.confetti i{position:absolute;top:-4vh;width:9px;height:15px;border-radius:3px;opacity:0;animation:confFall var(--dur,2.8s) cubic-bezier(.2,.65,.35,1) var(--delay,0s) forwards}
+@keyframes confFall{0%{opacity:0;transform:translate3d(0,-4vh,0) rotateX(0) rotateZ(0)}10%{opacity:1}100%{opacity:0;transform:translate3d(var(--drift,0px),108vh,0) rotateX(720deg) rotateZ(540deg)}}
+button:focus-visible,a:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid rgba(34,211,238,.65);outline-offset:2px}
+@media(max-width:900px){
+ .blob{filter:blur(52px);opacity:.38}.blob.b3{display:none}
+ .fshape.cube{width:52px;height:52px;right:4%;top:18px;font-size:12px;border-radius:15px}
+ .fshape.ring3d{display:none}
+ .fshape.chip3d,.fshape.dot3d{display:none}
+ .ai-face{width:58px;height:58px;flex-basis:58px}.ai-face i{width:40px;height:40px}
+}
+@media(hover:none){.tilt::after{display:none}}
+@media(prefers-reduced-motion:reduce){
+ .aurora .blob,.fshape,.ai-face,.orb-ring,.orb-wave b,.grad,.logo b,.logo-mark,.skeleton i,.progress i{animation:none!important}
+ .confetti{display:none!important}
+ .view.on .enter,.chip,.msg .bubble{animation:none!important}
+ .btn:hover,.pill:hover,.step:hover,.nav button:hover,.topic:hover{transform:none!important}
+ .btn::after{display:none!important}
+ .tilt{transition:none!important}
+}
+
+
+/* live additions */
+.live-badge{margin-left:auto;background:rgba(52,211,153,.15);color:var(--green);border:1px solid rgba(52,211,153,.45);font-size:10.5px;font-weight:800;letter-spacing:.08em;padding:3px 8px;border-radius:99px}
+.topbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px;padding:12px 16px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(160deg,rgba(28,42,92,.72),rgba(13,22,54,.68));backdrop-filter:blur(16px) saturate(145%);box-shadow:0 18px 40px rgba(0,0,0,.26),inset 0 1px 0 rgba(255,255,255,.09)}
+.topbar b{font-family:Sora;font-size:15px}
+.topbar .tb-sub{color:var(--muted);font-size:12.5px}
+.ai-badge{margin-left:auto;font-size:12px;font-weight:800;padding:7px 13px;border-radius:99px;border:1px solid var(--line);color:var(--muted);background:rgba(148,170,255,.08)}
+.ai-badge.ai-real{background:rgba(52,211,153,.14);color:var(--green);border-color:rgba(52,211,153,.45)}
+.ai-badge.ai-demo{background:rgba(250,204,21,.12);color:var(--yellow);border-color:rgba(250,204,21,.4)}
+.room-top .ai-badge{margin-left:0}
+.error-box{display:none;margin-top:16px;border:1px solid rgba(251,113,133,.5);background:rgba(251,113,133,.1);color:#fecdd3;border-radius:14px;padding:13px 16px;font-size:13.5px;line-height:1.6}
+.contact{display:flex;flex-wrap:wrap;gap:8px 16px;color:var(--muted);font-size:13px;margin-top:8px}
+.profile-title{color:var(--cyan);font-weight:700;font-size:14px;margin-top:4px}
+.profile-summary{color:#c6d0f2;font-size:13.5px;line-height:1.65;margin-top:10px}
+.cat-label{font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-top:14px}
+.start-cta{display:flex;align-items:center;gap:14px;flex-wrap:wrap;border:1px solid rgba(34,211,238,.45);background:linear-gradient(90deg,rgba(34,211,238,.14),rgba(139,92,246,.18),rgba(236,72,153,.14));border-radius:18px;padding:16px 18px;margin-bottom:16px}
+.start-cta b{font-family:Sora;font-size:16px;display:block}
+.start-cta span{color:var(--muted);font-size:13px}
+.start-cta .btn{margin-left:auto;font-size:15.5px;padding:15px 24px}
+pre.raw{display:none;white-space:pre-wrap;word-break:break-word;background:rgba(6,11,29,.6);border:1px solid var(--line);border-radius:14px;padding:14px;font-size:12px;color:#a5f3fc;max-height:340px;overflow:auto;margin-top:12px}
+@media(max-width:900px){.start-cta .btn{margin-left:0;width:100%}.ai-badge{margin-left:0}}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <div class="logo">Mock<span>Mate</span></div>
-    <div class="badge">Phase 3 · AI Interview</div>
-  </header>
+<div class="aurora" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="logo"><div class="logo-mark">M</div><div><b>MockMate</b><small>Interview from Your Resume</small></div><span class="live-badge">LIVE</span></div>
+    <nav class="nav" id="nav">
+      <button data-view="dashboard" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Dashboard</button>
+      <button data-view="resume"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>My Resume</button>
+      <button data-view="setup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>Interview Setup</button>
+      <button data-view="practice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Practice Library</button>
+    </nav>
+    <div class="side-card"><b>Practice 10 minutes daily</b><p>Take one interview every day, improve your weak topics, and walk into your real interview with confidence.</p></div>
+    <div class="side-user"><div class="avatar">GR</div><div><b>Gokul Rathod</b><small>AWS DevOps Engineer</small></div></div>
+  </aside>
 
-  <h1>Upload your resume.<br><span class="grad">See what the AI interviewer will read.</span></h1>
-  <p class="sub">MockMate reads your real PDF resume — skills, projects, experience and
-     education — exactly as it will use them to ask you interview questions.</p>
-
-  <div id="drop" class="glass">
-    <div class="icon">📄</div>
-    <h2>Drop your resume PDF here</h2>
-    <p>or click to choose a file · PDF only · maximum 10 MB</p>
-    <button class="btn" type="button">Choose Resume PDF</button>
-    <input type="file" id="file" accept="application/pdf,.pdf" hidden>
-  </div>
-
-  <div id="status" class="glass">
-    <div class="spinner"></div>
-    <div id="statusText">Reading your resume…</div>
-  </div>
-
-  <div id="error" class="glass"></div>
-
-  <div id="result">
-    <div class="profile glass" id="profile"></div>
-    <div class="card glass" style="text-align:center">
-      <h3 style="justify-content:center"><span class="dot"></span>Your resume is ready</h3>
-      <p style="color:#b9c2e0;line-height:1.6;margin:8px 0 4px">Priya will ask questions from this resume.
-         You do not need to scroll through everything below.</p>
-      <button class="btn" id="goSetup" type="button" style="font-size:17px;padding:15px 34px">▶ Start Your Interview with Priya</button>
-    </div>
-    <div class="toolbar">
-      <button class="btn ghost" id="toggleJson" type="button">View Raw JSON</button>
-      <button class="btn ghost" id="again" type="button">Parse Another Resume</button>
-    </div>
-    <pre id="json" class="glass"></pre>
-    <div class="card glass" id="skillsCard"></div>
-    <div class="grid">
-      <div>
-        <div class="card glass" id="projectsCard"></div>
-        <div class="card glass" id="educationCard"></div>
+  <main>
+    <div class="topbar"><b>MockMate</b><span class="tb-sub">Interview from Your Resume</span><span class="ai-badge" id="aiBadge">Checking AI…</span></div>
+    <!-- DASHBOARD -->
+    <section class="view on" id="view-dashboard">
+      <div class="hero" id="hero">
+        <div class="hero-shapes" aria-hidden="true"><span class="fshape cube">AI</span><span class="fshape ring3d"></span><span class="fshape chip3d">Kubernetes</span><span class="fshape chip3d c2">Terraform</span><span class="fshape dot3d"></span></div>
+        <div class="eyebrow">AI Mock Interview Platform</div>
+        <h1>Upload your resume, <span class="grad">the AI will interview you.</span></h1>
+        <p>No generic questions — every question is based on the projects and skills in your resume. Priya, your AI interviewer, greets you by name, asks each question by voice, listens to your answer, may ask a follow-up — just like a real interviewer — and gives you feedback, a model answer, and a full report card at the end.</p>
+        <div class="hero-actions">
+          <button class="btn" onclick="go('resume')">Upload Your Resume →</button>
+          <button class="btn ghost" onclick="useSample()">Try the Sample Resume</button>
+        </div>
+        <div class="steps">
+          <div class="step"><i style="background:linear-gradient(135deg,#0891b2,#2563eb)">1</i><b>Upload resume</b><span>Add your PDF — skills and projects are auto-detected</span></div>
+          <div class="step"><i style="background:linear-gradient(135deg,#7c3aed,#db2777)">2</i><b>Choose your role</b><span>DevOps, Java, Data — with level and language</span></div>
+          <div class="step"><i style="background:linear-gradient(135deg,#ea580c,#e11d48)">3</i><b>Take the interview</b><span>Priya greets you, asks by voice, and follows up like a real interviewer</span></div>
+          <div class="step"><i style="background:linear-gradient(135deg,#059669,#0d9488)">4</i><b>Get your report card</b><span>Score, weak topics, and tomorrow's practice plan</span></div>
+        </div>
       </div>
-      <div>
-        <div class="card glass" id="experienceCard"></div>
-        <div class="card glass" id="extraCard"></div>
+
+      <div class="grid stats">
+        <div class="stat s1 tilt"><small>Interviews taken</small><b id="statCount">0</b><span id="statCountSub">No interviews yet</span></div>
+        <div class="stat s2 tilt"><small>Average score</small><b id="statAvg">—</b><span id="statAvgSub">Finish an interview to see your average</span></div>
+        <div class="stat s3 tilt"><small>Best score</small><b id="statBest">—</b><span id="statBestSub">Finish an interview to set a best score</span></div>
+        <div class="stat s4 tilt"><small>Practice days</small><b id="statStreak">0 days</b><span id="statStreakSub">10 minutes daily — start today!</span></div>
       </div>
-    </div>
-  </div>
 
+      <div class="grid cols">
+        <div class="card">
+          <div class="card-head"><div><h2>Recent Interviews</h2><p class="sub">Your recent mock interviews and their scores.</p></div><span class="tag">SAVED IN THIS BROWSER</span></div>
+          <div class="recent" id="recentList"></div>
+        </div>
+        <div class="card">
+          <h2>Weak Topics</h2><p class="sub">These topics need the most practice.</p>
+          <div class="weak" id="weakList"></div>
+          <button class="btn small" style="margin-top:18px" onclick="go('practice')">Practice Weak Topics</button>
+        </div>
+      </div>
+    </section>
 
-  <!-- Phase 3: setup -->
-  <div id="setup" class="card glass" style="display:none;margin-top:26px">
-    <h3><span class="dot"></span>Start Your Interview with Priya</h3>
-    <p style="color:#b9c2e0;line-height:1.6">Priya will ask questions from your resume,
-       listen to your answers, and give feedback after every answer.</p>
-    <div style="margin-top:14px"><span id="aiBadge" class="ai-badge ai-demo">Checking AI…</span></div>
-    <div class="setup-grid">
-      <div><label class="f" for="roleSel">Role</label>
-        <select id="roleSel">
-          <option>DevOps Engineer</option><option>Cloud Engineer</option>
-          <option>Java Developer</option><option>Data Analyst</option>
-          <option>Frontend Developer</option><option>Full Stack Developer</option>
-        </select></div>
-      <div><label class="f" for="levelSel">Level</label>
-        <select id="levelSel"><option>Fresher</option>
-          <option>1-3 Years</option><option>Senior</option></select></div>
-      <div><label class="f">Language</label>
-        <div class="pills" id="langPills">
-          <button class="pill on" data-v="English" type="button">English</button>
-          <button class="pill" data-v="Hinglish" type="button">Hinglish</button>
-        </div></div>
-      <div><label class="f">Questions</label>
-        <div class="pills" id="countPills">
-          <button class="pill on" data-v="5" type="button">5</button>
-          <button class="pill" data-v="10" type="button">10</button>
-        </div></div>
-      <div><label class="f">Mode</label>
-        <div class="pills" id="modePills">
-          <button class="pill on" data-v="voice" type="button">Voice</button>
-          <button class="pill" data-v="text" type="button">Text</button>
-        </div></div>
-      <div><label class="f" for="voiceSel">Priya's Voice</label>
-        <select id="voiceSel"></select>
-        <div class="row" style="margin-top:10px">
-          <div class="pills" id="speedPills">
-            <button class="pill" data-v="0.78" type="button">Slow</button>
-            <button class="pill on" data-v="0.92" type="button">Normal</button>
+    <!-- RESUME -->
+    <section class="view" id="view-resume">
+      <div class="page-head"><div class="eyebrow">Step 1 of 3</div><h1>Upload your resume</h1><p>The platform reads your resume and extracts your skills, projects, and experience — then builds your interview questions from them.</p></div>
+      <div class="drop" id="drop">
+        <div class="drop-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></div>
+        <h2>Drag &amp; drop your resume here</h2>
+        <p>Upload your resume PDF — MockMate reads your real skills, projects and experience, and Priya builds your interview questions from them.</p>
+        <div class="row">
+          <button class="btn" onclick="document.getElementById('fileInput').click()">Choose a File</button>
+          <button class="btn ghost" onclick="useSample()">Use Sample Resume (Gokul Rathod — DevOps)</button>
+        </div>
+        <input type="file" id="fileInput" accept=".pdf,application/pdf" hidden>
+        <div class="file-note" id="fileNote">No file selected yet. PDF only, up to 10 MB.</div>
+      </div>
+      <div class="error-box" id="parseError"></div>
+      <div style="display:none">
+      </div>
+
+      <div class="card parsing" id="parsing">
+        <h2>Reading your resume…</h2><p class="sub">Extracting your skills, projects and experience from the PDF.</p>
+        <div id="parseSteps" style="margin-top:10px"></div><div class="skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
+      </div>
+
+      <div class="profile" id="profile">
+        <div class="start-cta"><div><b>Your profile is ready</b><span>Priya will ask questions from this resume.</span></div><button class="btn" onclick="go('setup')">▶ Start Your Interview with Priya</button></div>
+        <div class="grid cols" style="margin-top:0">
+          <div class="card">
+            <div class="card-head"><div><h2 id="profileName">Gokul Rathod</h2><div class="profile-title" id="profileTitle"></div><div class="contact" id="profileContact"></div></div><span class="tag" id="profileTag">REAL EXTRACTION</span></div>
+            <p class="profile-summary" id="profileSummary"></p>
+            <label class="flabel" id="skillsLabel">Skills detected</label>
+            <div id="skillChips"></div>
+            <label class="flabel">Experience</label>
+            <div id="expList"></div>
           </div>
-          <button class="btn ghost" id="testVoice" type="button" style="margin:0;padding:9px 18px">Test Voice</button>
-        </div></div>
-    </div>
-    <p style="color:#8b98c4;font-size:13.5px">Voice quality depends on your device and browser.
-       Chrome usually has the most natural voices. If the microphone is blocked, you can type answers.</p>
-    <button class="btn" id="startBtn" type="button">Start Interview</button>
-  </div>
-
-  <!-- Phase 3: interview room -->
-  <div id="interview" class="card glass">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-      <h3 style="margin:0"><span class="dot"></span>Interview Room</h3>
-      <span id="aiBadge2" class="ai-badge ai-demo"></span>
-    </div>
-    <div class="orb-wrap">
-      <div class="orb" id="orb"></div>
-      <div class="wave" id="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-      <div id="priyaStatus">Priya is ready</div>
-    </div>
-    <div class="progress"><i id="progBar"></i></div>
-    <div id="qMeta"></div>
-    <div id="questionText"></div>
-    <div id="transcript"></div>
-    <div id="answerArea">
-      <textarea id="answerBox" placeholder="Speak or type your answer here…"></textarea>
-      <div class="row">
-        <button class="btn" id="submitBtn" type="button" style="margin:0">Submit Answer</button>
-        <button class="btn ghost" id="micBtn" type="button" style="margin:0">🎙 Start Mic</button>
-        <button class="btn ghost" id="replayBtn" type="button" style="margin:0">🔊 Hear Question Again</button>
-        <button class="btn ghost" id="muteBtn" type="button" style="margin:0">Mute Voice</button>
+          <div class="card">
+            <h2>Projects detected</h2><p class="sub">Your project questions in the interview will be based on these.</p>
+            <div id="projectList"></div>
+            <label class="flabel">Education</label>
+            <div id="eduList"></div>
+          </div>
+        </div>
+        <div class="notice" id="profileNotice"></div>
+        <div style="display:flex;gap:11px;flex-wrap:wrap;margin-top:18px">
+          <button class="btn" onclick="go('setup')">▶ Start Your Interview with Priya</button>
+          <button class="btn ghost" id="toggleJson" type="button">View Raw JSON</button>
+        </div>
+        <pre class="raw" id="rawJson"></pre>
       </div>
-      <p id="micNote" style="color:#fde68a;font-size:13.5px;margin-top:10px"></p>
-    </div>
-    <div id="feedback" class="glass"></div>
-  </div>
+    </section>
 
-  <!-- Phase 3: report -->
-  <div id="report" class="card glass"></div>
+    <!-- SETUP -->
+    <section class="view" id="view-setup">
+      <div class="page-head"><div class="eyebrow">Step 2 of 3</div><h1>Set up your interview</h1><p>Choose your role, level, and language. Questions are built from your resume and this setup.</p></div>
+      <div class="card">
+        <label class="flabel">Role — which job is this interview for?</label>
+        <div class="pills" data-group="role">
+          <button class="pill sel" data-val="DevOps Engineer">DevOps Engineer<small>AWS · Terraform · Kubernetes</small></button>
+          <button class="pill" data-val="Java Developer">Java Developer<small>Core Java · Spring Boot</small></button>
+          <button class="pill" data-val="Data Analyst">Data Analyst<small>SQL · Python · Excel</small></button>
+          <button class="pill" data-val="Frontend Developer">Frontend Developer<small>React · JavaScript · CSS</small></button>
+          <button class="pill" data-val="Cloud Engineer">Cloud Engineer<small>AWS · VPC · EC2 · S3</small></button>
+          <button class="pill" data-val="Full Stack Developer">Full Stack Developer<small>Frontend · Backend · Database</small></button>
+        </div>
+        <label class="flabel">Experience level</label>
+        <div class="pills" data-group="level">
+          <button class="pill sel" data-val="Fresher">Fresher</button>
+          <button class="pill" data-val="1-3 Years">1–3 years</button>
+          <button class="pill" data-val="Senior">Senior</button>
+        </div>
+        <label class="flabel">Language — which language will you answer in?</label>
+        <div class="pills" data-group="lang">
+          <button class="pill sel" data-val="English">English</button>
+          <button class="pill" data-val="Hinglish">Hinglish<small>Start here if English feels hard</small></button>
+        </div>
+        <label class="flabel">How many questions?</label>
+        <div class="pills" data-group="count">
+          <button class="pill" data-val="5">5 questions<small>Quick practice · ~7 min</small></button>
+          <button class="pill sel" data-val="10">10 questions<small>Full interview · ~15 min</small></button>
+        </div>
+        <label class="flabel">Mode — how should the AI ask questions?</label>
+        <div class="pills" data-group="mode">
+          <button class="pill sel" data-val="voice">🎙 Voice Mode<small>The AI asks by voice, you answer by speaking</small></button>
+          <button class="pill" data-val="text">Text Mode<small>Read the question, type your answer</small></button>
+        </div>
+        <label class="flabel">Voice speed — how fast should the AI speak?</label>
+        <div class="pills" data-group="speed">
+          <button class="pill" data-val="slow">Slow<small>Extra clear, easy to follow</small></button>
+          <button class="pill sel" data-val="normal">Normal<small>Clear, natural pace</small></button>
+        </div>
+        <label class="flabel">Interviewer's voice — pick the most real-sounding one</label>
+        <select class="voice-picker" id="voicePicker" aria-label="Choose the interviewer voice"></select>
+        <p class="mic-note" style="margin-top:8px">Priya automatically uses the most natural voice your device offers. If another voice in this list sounds more real to you, pick it and tap Test voice. Voice quality depends on your device and browser — Chrome usually has the most natural voices. Pick the voice that sounds most natural to you.</p>
+        <div style="display:flex;gap:11px;flex-wrap:wrap;align-items:center;margin-top:14px">
+          <button class="btn ghost small" onclick="testVoice()">🔊 Test voice</button>
+          <span class="mic-note" id="testVoiceNote">Hear the AI voice before you start. If it is not clear, choose Slow.</span>
+        </div>
+        <div class="notice">Priya behaves like a real interviewer: she greets you by name, checks if you are ready, acknowledges every answer, asks a follow-up when you mention something interesting, and closes with a summary. In voice mode she speaks aloud, then the microphone opens automatically — speak your answer, it appears in the text box, and you can edit it before submitting. If the microphone is blocked (for example inside an app frame), you will still hear the question and can type your answer.</div>
+        <div class="notice" id="setupNotice">No resume loaded yet — upload your resume first from My Resume, or use the sample resume.</div>
+        <button class="btn" id="startBtn" style="margin-top:20px" onclick="startInterview()">Start the Interview →</button>
+      </div>
+    </section>
 
-  <footer>MockMate · Phase 3 — real resume parsing + AI interview with Priya.<br>
-  Created by Gokul Rathod</footer>
+    <!-- INTERVIEW ROOM -->
+    <section class="view" id="view-room">
+      <div class="room-top">
+        <div class="who"><div class="ai-face" id="priyaOrb" data-state="idle" aria-hidden="true"><span class="orb-ring r1"></span><span class="orb-ring r2"></span><span class="orb-ring r3"></span><i>P</i><span class="orb-wave"><b></b><b></b><b></b><b></b><b></b></span></div><div><b>Priya — your interviewer</b><small id="roomMeta">DevOps Engineer · Fresher · English</small></div></div>
+        <span class="ai-badge" id="aiBadge2">Checking AI…</span><div class="timer" id="timer">00:00</div>
+      </div>
+      <div class="progress"><i id="progressBar"></i></div>
+      <div class="voice-bar" id="voiceBar">
+        <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="voice-status"><b id="voiceStatus">The AI is ready…</b><small id="voiceSub">Listen to the question, then answer by speaking.</small></div>
+        <div class="voice-actions">
+          <button class="btn ghost small" id="replayBtn" onclick="replayQuestion()">🔊 Hear the question again</button>
+          <button class="btn ghost small" id="muteBtn" onclick="toggleMute()">🔇 Turn voice off</button>
+        </div>
+      </div>
+      <div class="transcript" id="transcript" aria-live="polite">
+        <h2>Conversation with Priya</h2><p class="sub">Your interviewer greets you, listens to each answer, may ask a follow-up — just like a real interview.</p>
+        <div id="transcriptMsgs"></div>
+      </div>
+      <div class="card" id="answerCard">
+        <div class="q-meta"><span class="cat Introduction" id="qCat">Introduction</span><span class="q-count" id="qCount">Question 1 of 10</span></div>
+        <div class="q-text" id="qText"></div>
+        <p class="q-hint" id="qHint"></p>
+        <textarea id="answer" placeholder="Write your answer here… exactly as you would say it in a real interview. A 4–6 line answer works best."></textarea>
+        <div class="answer-row">
+          <button class="btn" id="submitBtn" onclick="submitAnswer()">Submit Answer</button>
+          <button class="btn ghost" id="micBtn" onclick="toggleMic()">🎙 Answer by Speaking</button>
+          <span class="mic-note" id="micNote"></span>
+          <span class="word-count" id="wordCount">0 words</span>
+        </div>
+      </div>
+      <div class="card feedback" id="feedback">
+        <div class="fb-score">
+          <div class="fb-num"><span id="fbScore">0</span><small>/10</small></div>
+          <div><h2 id="fbTitle">Feedback</h2><p class="sub" id="fbSub"></p></div>
+        </div>
+        <div class="fb-cols">
+          <div class="fb-box good-box"><h3 style="color:var(--green)">What you got right</h3><ul id="fbGood"></ul></div>
+          <div class="fb-box miss-box"><h3 style="color:var(--orange)">What you missed</h3><ul id="fbMiss"></ul></div>
+        </div>
+        <div class="model"><h3>Model Answer — this is what a strong answer sounds like</h3><p id="fbModel"></p><button class="btn ghost small" style="margin-top:12px" onclick="speakModel()">🔊 Listen to the model answer</button></div>
+        <div class="notice" id="fbNote" style="display:none"></div>
+        <button class="btn" style="margin-top:18px" id="nextBtn" onclick="nextQuestion()">Next Question →</button>
+      </div>
+    </section>
+
+    <!-- REPORT -->
+    <section class="view" id="view-report">
+      <div class="page-head"><div class="eyebrow">Interview Complete</div><h1>Your Report Card</h1><p id="reportMeta">DevOps Engineer · Fresher</p></div>
+      <div class="report-top">
+        <div class="card ring-wrap">
+          <h2>Overall Score</h2>
+          <div class="ring">
+            <svg width="190" height="190"><circle cx="95" cy="95" r="82" fill="none" stroke="rgba(148,170,255,.15)" stroke-width="14"/><circle id="ringArc" cx="95" cy="95" r="82" fill="none" stroke="url(#ringGrad)" stroke-width="14" stroke-linecap="round" stroke-dasharray="515" stroke-dashoffset="515" style="transition:stroke-dashoffset 1.2s ease"/><defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs></svg>
+            <div class="ring-center"><b id="overallScore">0</b><span>out of 10</span></div>
+          </div>
+          <p class="verdict" id="verdict"></p>
+        </div>
+        <div class="card">
+          <h2>Category-wise Score</h2><p class="sub">How strong you are in each area.</p>
+          <div id="catScores"></div>
+          <div class="fb-cols">
+            <div class="fb-box good-box"><h3 style="color:var(--green)">Strong Topics</h3><ul id="strongList"></ul></div>
+            <div class="fb-box miss-box"><h3 style="color:var(--orange)">Weak Topics</h3><ul id="weakReportList"></ul></div>
+          </div>
+        </div>
+      </div>
+      <div class="grid cols">
+        <div class="card">
+          <h2>Question-by-Question Review</h2><p class="sub">Tap any question to see your answer and the model answer.</p>
+          <div id="reviewList" style="margin-top:8px"></div>
+        </div>
+        <div class="card">
+          <h2>Tomorrow's Practice Plan</h2><p class="sub">Built around your weak topics.</p>
+          <ol class="plan-list" id="planList"></ol>
+          <div style="display:flex;gap:11px;flex-wrap:wrap;margin-top:20px">
+            <button class="btn" onclick="startInterview()">Retake the Interview</button>
+            <button class="btn ghost" onclick="go('dashboard')">Go to Dashboard</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PRACTICE -->
+    <section class="view" id="view-practice">
+      <div class="page-head"><div class="eyebrow">Practice Library</div><h1>Practice by topic</h1><p>Pick a topic to start a real 3-question mini interview with Priya — with feedback on every answer. Your loaded resume is used; if none is loaded, the sample resume is used.</p></div>
+      <div class="grid topics" id="topicGrid"></div>
+    </section>
+
+    <footer>MockMate — real resume parsing + AI interview with Priya.<br>Created by Gokul Rathod — upload your resume, take the interview, build your confidence.</footer>
+  </main>
 </div>
 
 <script>
-const drop = document.getElementById('drop');
-const fileInput = document.getElementById('file');
-const statusBox = document.getElementById('status');
-const statusText = document.getElementById('statusText');
-const errorBox = document.getElementById('error');
-const resultBox = document.getElementById('result');
-let lastData = null;
-
-drop.addEventListener('click', () => fileInput.click());
-fileInput.addEventListener('change', () => {
-  if (fileInput.files.length) upload(fileInput.files[0]);
-});
-['dragover','dragenter'].forEach(e => drop.addEventListener(e, ev => {
-  ev.preventDefault(); drop.classList.add('over');
-}));
-['dragleave','drop'].forEach(e => drop.addEventListener(e, ev => {
-  ev.preventDefault(); drop.classList.remove('over');
-}));
-drop.addEventListener('drop', ev => {
-  const f = ev.dataTransfer.files[0];
-  if (f) upload(f);
-});
-
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, c =>
-    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
-
-async function upload(file) {
-  errorBox.style.display = 'none';
-  resultBox.style.display = 'none';
-  if (!file.name.toLowerCase().endsWith('.pdf')) {
-    showError('Please upload a PDF file (.pdf).');
-    return;
-  }
-  statusBox.style.display = 'block';
-  statusText.textContent = 'Reading "' + file.name + '"…';
-  const form = new FormData();
-  form.append('file', file);
-  try {
-    const res = await fetch('/api/resume/parse', { method:'POST', body:form });
-    const data = await res.json().catch(() => ({}));
-    statusBox.style.display = 'none';
-    if (!res.ok) {
-      showError(data.detail || 'Something went wrong while reading this resume.');
-      return;
-    }
-    lastData = data;
-    render(data);
-  } catch (e) {
-    statusBox.style.display = 'none';
-    showError('Could not reach the MockMate server. Is it running?');
-  }
-}
-
-function showError(msg) {
-  errorBox.textContent = '⚠ ' + msg;
-  errorBox.style.display = 'block';
-}
-
-function list(items) {
-  if (!items || !items.length) return '<p class="empty">Not found in this resume.</p>';
-  return '<ul>' + items.map(i => '<li>' + esc(i) + '</li>').join('') + '</ul>';
-}
-
-function render(d) {
-  const contact = [];
-  if (d.email) contact.push('✉ ' + esc(d.email));
-  if (d.phone) contact.push('☎ ' + esc(d.phone));
-  if (d.location) contact.push('📍 ' + esc(d.location));
-  if (d.linkedin) contact.push('🔗 <a href="https://' + esc(d.linkedin.replace(/^https?:\/\//,'')) + '" target="_blank">' + esc(d.linkedin) + '</a>');
-  if (d.github) contact.push('🐙 <a href="https://' + esc(d.github.replace(/^https?:\/\//,'')) + '" target="_blank">' + esc(d.github) + '</a>');
-
-  document.getElementById('profile').innerHTML =
-    '<h2>' + esc(d.name || 'Name not found') + '</h2>' +
-    (d.title ? '<div class="title">' + esc(d.title) + '</div>' : '') +
-    '<div class="contact">' + contact.map(c => '<span>' + c + '</span>').join('') + '</div>' +
-    (d.summary ? '<p class="summary">' + esc(d.summary) + '</p>' : '');
-
-  const cats = d.skills && d.skills.by_category ? d.skills.by_category : {};
-  let skillsHtml = '<h3><span class="dot"></span>Skills Found (' +
-    ((d.skills && d.skills.all) ? d.skills.all.length : 0) + ')</h3>';
-  const catNames = Object.keys(cats);
-  if (!catNames.length) skillsHtml += '<p class="empty">No known skills matched.</p>';
-  for (const cat of catNames) {
-    skillsHtml += '<div class="cat">' + esc(cat) + '</div><div class="chips">' +
-      cats[cat].map(s => '<span class="chip">' + esc(s) + '</span>').join('') + '</div>';
-  }
-  document.getElementById('skillsCard').innerHTML = skillsHtml;
-
-  let projHtml = '<h3><span class="dot"></span>Projects</h3>';
-  if (!d.projects || !d.projects.length) projHtml += '<p class="empty">No projects section found.</p>';
-  for (const p of (d.projects || [])) {
-    projHtml += '<div class="item"><h4>' + esc(p.title || 'Untitled project') + '</h4>' +
-      (p.dates ? '<div class="meta">' + esc(p.dates) + '</div>' : '') +
-      (p.tech && p.tech.length ? '<div class="tech">' + p.tech.map(t => '<span>' + esc(t) + '</span>').join('') + '</div>' : '') +
-      list(p.bullets) + '</div>';
-  }
-  document.getElementById('projectsCard').innerHTML = projHtml;
-
-  let expHtml = '<h3><span class="dot"></span>Experience</h3>';
-  if (!d.experience || !d.experience.length) expHtml += '<p class="empty">No experience section found.</p>';
-  for (const e of (d.experience || [])) {
-    expHtml += '<div class="item"><h4>' + esc(e.role || '') +
-      (e.company ? ' — ' + esc(e.company) : '') + '</h4>' +
-      (e.dates ? '<div class="meta">' + esc(e.dates) + '</div>' : '') +
-      list(e.bullets) + '</div>';
-  }
-  document.getElementById('experienceCard').innerHTML = expHtml;
-
-  let eduHtml = '<h3><span class="dot"></span>Education</h3>';
-  if (!d.education || !d.education.length) eduHtml += '<p class="empty">No education section found.</p>';
-  for (const e of (d.education || [])) {
-    eduHtml += '<div class="item"><h4>' + esc(e.text) + '</h4><div class="meta">' +
-      esc([e.location, e.dates].filter(Boolean).join(' · ')) + '</div></div>';
-  }
-  document.getElementById('educationCard').innerHTML = eduHtml;
-
-  let extraHtml = '<h3><span class="dot"></span>Training &amp; Certifications</h3>';
-  const extra = [...(d.training || []), ...(d.certifications || [])];
-  extraHtml += extra.length ? list(extra) : '<p class="empty">Nothing found.</p>';
-  document.getElementById('extraCard').innerHTML = extraHtml;
-
-  document.getElementById('json').textContent = JSON.stringify(d, null, 2);
-  resultBox.style.display = 'block';
-  document.getElementById('setup').style.display = 'block';
-  resultBox.scrollIntoView({ behavior:'smooth' });
-}
-
-document.getElementById('toggleJson').addEventListener('click', () => {
-  const pre = document.getElementById('json');
-  const show = pre.style.display !== 'block';
-  pre.style.display = show ? 'block' : 'none';
-  document.getElementById('toggleJson').textContent = show ? 'Hide Raw JSON' : 'View Raw JSON';
-});
-document.getElementById('again').addEventListener('click', () => {
-  resultBox.style.display = 'none';
-  document.getElementById('setup').style.display = 'none';
-  fileInput.value = '';
-  window.scrollTo({ top:0, behavior:'smooth' });
-});
-document.getElementById('goSetup').addEventListener('click', () => {
-  document.getElementById('setup').scrollIntoView({ behavior:'smooth' });
-});
-
-/* ---------------- Phase 3: AI interview ---------------- */
+/* MockMate live — demo design, real backend APIs */
 const $ = id => document.getElementById(id);
-let sessionId = null, sessionState = null, currentQ = null, totalQ = 0, voiceMode = true,
-    muted = false, speechRate = 0.92, chosenVoice = null, recognition = null,
-    listening = false, lastModelAnswer = '', interviewDone = false;
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function listHtml(items,empty){if(!items||!items.length)return '<p class="sub">'+esc(empty||'Not found.')+'</p>';return '<ul>'+items.map(i=>'<li>'+esc(i)+'</li>').join('')+'</ul>';}
 
-function pillGroup(id, cb) {
-  $(id).addEventListener('click', e => {
-    const b = e.target.closest('.pill'); if (!b) return;
-    [...$(id).children].forEach(x => x.classList.remove('on'));
-    b.classList.add('on'); cb(b.dataset.v);
-  });
+/* ---------- view navigation ---------- */
+function go(view){
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='view-'+view));
+  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
+  window.scrollTo({top:0,behavior:'smooth'});
+  if(view==='dashboard')renderDashboard();
 }
-let selLang = 'English', selCount = 5;
-pillGroup('langPills', v => selLang = v);
-pillGroup('countPills', v => selCount = parseInt(v));
-pillGroup('modePills', v => voiceMode = (v === 'voice'));
-pillGroup('speedPills', v => speechRate = parseFloat(v));
+$('nav').addEventListener('click',e=>{const b=e.target.closest('button[data-view]');if(b)go(b.dataset.view);});
 
-async function loadAiStatus() {
-  try {
-    const s = await (await fetch('/api/ai/status')).json();
-    const txt = s.ai_configured ? '● Real AI connected (' + s.model + ')'
-      : '● Demo brain — add a Gemini API key for real AI';
-    for (const id of ['aiBadge', 'aiBadge2']) {
-      const el = $(id); el.textContent = txt;
-      el.className = 'ai-badge ' + (s.ai_configured ? 'ai-real' : 'ai-demo');
-    }
-  } catch (e) { /* server check happens on start */ }
+/* ---------- AI status badge ---------- */
+async function loadAiStatus(){
+  try{
+    const s=await (await fetch('/api/ai/status')).json();
+    const txt=s.ai_configured?'● Real AI connected ('+s.model+')':'● Demo brain — add a Gemini API key for real AI';
+    ['aiBadge','aiBadge2'].forEach(id=>{const el=$(id);if(el){el.textContent=txt;el.className='ai-badge '+(s.ai_configured?'ai-real':'ai-demo');}});
+  }catch(e){/* checked again on start */}
 }
 loadAiStatus();
 
-/* ---- voice selection: most natural female voice first ---- */
-function voiceScore(v) {
-  const n = v.name.toLowerCase(); let s = 0;
-  if (/google/.test(n)) s += 50;
-  if (/natural|neural|online/.test(n)) s += 45;
-  if (/microsoft/.test(n)) s += 25;
-  if (/female|woman|zira|aria|jenny|sonia|neerja|kalpana|swara|veena|priya|heera/.test(n)) s += 30;
-  if (/en[-_]in/i.test(v.lang)) s += 28;
-  if (/hi[-_]in/i.test(v.lang)) s += 18;
-  if (/^en/i.test(v.lang)) s += 12;
-  if (/espeak|robot|fred|albert|zarvox/.test(n)) s -= 80;
-  if (/male|david|daniel|ravi|hemant/.test(n) && !/female/.test(n)) s -= 25;
+/* ---------- dashboard (real data from this browser) ---------- */
+function loadHistory(){try{return JSON.parse(localStorage.getItem('mockmate_history_v1')||'[]');}catch(e){return[];}}
+function saveHistory(h){try{localStorage.setItem('mockmate_history_v1',JSON.stringify(h.slice(0,20)));}catch(e){}}
+function scoreCls(s){return s>=7?'good':s>=5?'mid':'low';}
+function renderDashboard(){
+  const h=loadHistory();
+  $('statCount').textContent=h.length;
+  $('statCountSub').textContent=h.length?'Saved in this browser':'No interviews yet — take your first one';
+  if(h.length){
+    const avg=h.reduce((a,r)=>a+r.score,0)/h.length;
+    const best=Math.max.apply(null,h.map(r=>r.score));
+    $('statAvg').innerHTML=avg.toFixed(1)+'<span style="font-size:16px">/10</span>';
+    $('statAvgSub').textContent='Across '+h.length+' interview'+(h.length>1?'s':'');
+    $('statBest').innerHTML=best.toFixed(1)+'<span style="font-size:16px">/10</span>';
+    $('statBestSub').textContent='Your highest score so far';
+    const days=new Set(h.map(r=>r.date)).size;
+    $('statStreak').textContent=days+(days===1?' day':' days');
+    $('statStreakSub').textContent='Practice days in this browser';
+  }else{
+    $('statAvg').innerHTML='—';$('statAvgSub').textContent='Finish an interview to see your average';
+    $('statBest').innerHTML='—';$('statBestSub').textContent='Finish an interview to set a best score';
+    $('statStreak').textContent='0 days';$('statStreakSub').textContent='10 minutes daily — start today!';
+  }
+  $('recentList').innerHTML=h.length?h.slice(0,5).map(r=>
+    '<div class="recent-row"><div class="r-icon" style="background:linear-gradient(135deg,#0891b2,#7c3aed)">'+esc((r.role||'MM').slice(0,2).toUpperCase())+'</div><div><b>'+esc(r.role)+'</b><small>'+esc(r.meta)+'</small></div><span class="score-pill '+scoreCls(r.score)+'">'+Number(r.score).toFixed(1)+'/10</span></div>').join('')
+    :'<p class="sub" style="padding:14px 0">No interviews yet. Upload your resume and take your first interview — your scores will appear here.</p>';
+  const weakMap={};
+  h.forEach(r=>(r.weak||[]).forEach(w=>{weakMap[w]=(weakMap[w]||0)+1;}));
+  const weak=Object.keys(weakMap).sort((a,b)=>weakMap[b]-weakMap[a]).slice(0,4);
+  $('weakList').innerHTML=weak.length?weak.map((w,i)=>{
+      const pct=Math.max(30,70-weakMap[w]*12-i*4);
+      return '<div class="weak-row"><b>'+esc(w)+'<span>'+pct+'%</span></b><div class="bar"><i style="width:'+pct+'%"></i></div></div>';
+    }).join('')
+    :'<p class="sub">Weak topics from your report cards will appear here after your first interview.</p>';
+}
+renderDashboard();
+
+/* ---------- resume upload + real parse ---------- */
+let profile=null, profileIsSample=false;
+const drop=$('drop'), fileInput=$('fileInput');
+drop.addEventListener('click',e=>{if(!e.target.closest('button'))fileInput.click();});
+fileInput.addEventListener('change',()=>{if(fileInput.files.length)uploadResume(fileInput.files[0]);});
+['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag');}));
+drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f)uploadResume(f);});
+
+function showParseError(msg){
+  $('parsing').classList.remove('on');
+  const n=$('parseError');n.textContent='⚠ '+msg;n.style.display='block';
+}
+async function uploadResume(file){
+  $('parseError').style.display='none';
+  $('profile').classList.remove('on');
+  if(!file.name.toLowerCase().endsWith('.pdf')){showParseError('Please upload a PDF file (.pdf).');return;}
+  $('fileNote').textContent='Selected: '+file.name;
+  $('parsing').classList.add('on');
+  $('parseSteps').innerHTML=['Uploading your resume','Reading skills and projects','Building your profile'].map((s,i)=>
+    '<div class="parse-step doing"><span class="dot"></span>'+s+'</div>').join('');
+  const form=new FormData();form.append('file',file);
+  try{
+    const res=await fetch('/api/resume/parse',{method:'POST',body:form});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok)throw new Error(data.detail||'Something went wrong while reading this resume.');
+    profile=data;profileIsSample=false;
+    $('parsing').classList.remove('on');
+    renderProfile();
+  }catch(e){
+    showParseError(e.message&&e.message!=='Failed to fetch'?e.message:'Could not reach the MockMate server. Please try again.');
+  }
+}
+
+const SAMPLE_PROFILE={
+  name:'Gokul Rathod',title:'Cloud Engineer | DevOps Engineer – Fresher',
+  email:'',phone:'',location:'Hyderabad',linkedin:'',github:'',
+  summary:'Sample profile for practice. Upload your own resume PDF to get questions from your real projects and skills.',
+  skills:{all:['AWS','Terraform','Docker','Kubernetes','EKS','Jenkins','GitHub Actions','ArgoCD','Helm','EC2','S3','RDS','VPC','CloudWatch','Prometheus','Grafana','Ansible','Git','Linux'],
+    by_category:{'Cloud (AWS)':['AWS','EC2','S3','RDS','VPC','EKS','CloudWatch'],'DevOps':['Terraform','Docker','Kubernetes','Jenkins','GitHub Actions','ArgoCD','Helm','Ansible'],'Monitoring':['Prometheus','Grafana'],'Tools':['Git','Linux']}},
+  projects:[
+    {title:'Cloud-Native E-Commerce Microservices Platform on AWS EKS',dates:'May 2026',tech:['EKS','Docker','Helm','ArgoCD'],bullets:['Deployed microservices on Amazon EKS with Helm charts.','Set up GitOps delivery with ArgoCD.']},
+    {title:'AWS 3-Tier Application',dates:'June 2026',tech:['EC2','ALB','RDS','VPC'],bullets:['Built a 3-tier architecture with ALB, EC2 and RDS in a VPC.']},
+    {title:'AWS Monitoring and Alerting Stack',dates:'July 2026',tech:['CloudWatch','Prometheus','Grafana','SNS'],bullets:['Dashboards and alerts for CPU, memory and application health.']}],
+  experience:[{role:'Cloud / DevOps Mentor',company:'NareshIT Technologies, Hyderabad',dates:'July 2026 – Present',bullets:['Teach AWS and DevOps concepts with hands-on labs.']}],
+  education:[{text:'BCA — 68.7%',location:'',dates:'June 2026'},{text:'MCA (pursuing)',location:'Dr. Ambedkar Marathwada University',dates:''}],
+  training:['DevOps with Multicloud — NareshIT'],certifications:[]
+};
+function useSample(){
+  profile=JSON.parse(JSON.stringify(SAMPLE_PROFILE));profileIsSample=true;
+  $('parseError').style.display='none';
+  $('fileNote').textContent='Sample resume loaded (Gokul Rathod — DevOps).';
+  go('resume');renderProfile();
+}
+
+function renderProfile(){
+  const d=profile;if(!d)return;
+  $('profileName').textContent=d.name||'Name not found';
+  $('profileTitle').textContent=d.title||'';
+  const contact=[];
+  if(d.email)contact.push('✉ '+esc(d.email));
+  if(d.phone)contact.push('☎ '+esc(d.phone));
+  if(d.location)contact.push('📍 '+esc(d.location));
+  if(d.linkedin)contact.push('🔗 '+esc(d.linkedin));
+  if(d.github)contact.push('🐙 '+esc(d.github));
+  $('profileContact').innerHTML=contact.map(c=>'<span>'+c+'</span>').join('');
+  $('profileSummary').textContent=d.summary||'';
+  $('profileSummary').style.display=d.summary?'block':'none';
+  $('profileTag').textContent=profileIsSample?'SAMPLE PROFILE':'REAL EXTRACTION';
+  $('profileNotice').textContent=profileIsSample
+    ?'This is a sample profile for practice. Upload your own resume PDF and Priya will ask questions from your real skills and projects.'
+    :'Skills, projects and experience above were extracted from your uploaded PDF. Priya will build your interview questions from them.';
+  const cats=(d.skills&&d.skills.by_category)||{};
+  const all=(d.skills&&d.skills.all)||[];
+  $('skillsLabel').textContent='Skills detected ('+all.length+')';
+  let chips='';
+  Object.keys(cats).forEach(cat=>{
+    chips+='<div class="cat-label">'+esc(cat)+'</div><div class="chips" style="margin-top:6px">'+
+      cats[cat].map((s,i)=>'<span class="chip" style="--i:'+i+'">'+esc(s)+'</span>').join('')+'</div>';
+  });
+  if(!chips&&all.length)chips='<div class="chips">'+all.map((s,i)=>'<span class="chip" style="--i:'+i+'">'+esc(s)+'</span>').join('')+'</div>';
+  $('skillChips').innerHTML=chips||'<p class="sub">No known skills matched in this resume.</p>';
+  $('expList').innerHTML=(d.experience&&d.experience.length)?d.experience.map(e=>
+    '<div class="proj"><b>'+esc(e.role||'')+(e.company?' — '+esc(e.company):'')+'</b>'+
+    (e.dates?'<div class="meta">'+esc(e.dates)+'</div>':'')+
+    (e.bullets&&e.bullets.length?'<p>'+esc(e.bullets.join(' '))+'</p>':'')+'</div>').join('')
+    :'<p class="sub">No experience section found.</p>';
+  $('projectList').innerHTML=(d.projects&&d.projects.length)?d.projects.map(p=>
+    '<div class="proj"><b>'+esc(p.title||'Untitled project')+'</b>'+
+    (p.dates?'<div class="meta">'+esc(p.dates)+'</div>':'')+
+    (p.tech&&p.tech.length?'<div class="meta">'+esc(p.tech.join(' · '))+'</div>':'')+
+    (p.bullets&&p.bullets.length?'<p>'+esc(p.bullets.join(' '))+'</p>':'')+'</div>').join('')
+    :'<p class="sub">No projects section found.</p>';
+  const edu=(d.education||[]).map(e=>'<div class="proj"><b>'+esc(e.text||'')+'</b><div class="meta">'+esc([e.location,e.dates].filter(Boolean).join(' · '))+'</div></div>').join('');
+  const extra=[].concat(d.training||[],d.certifications||[]);
+  $('eduList').innerHTML=(edu||'<p class="sub">No education section found.</p>')+
+    (extra.length?'<label class="flabel">Training &amp; Certifications</label>'+listHtml(extra):'');
+  $('rawJson').textContent=JSON.stringify(d,null,2);
+  $('profile').classList.add('on');
+  updateSetupNotice();
+  $('profile').scrollIntoView({behavior:'smooth',block:'start'});
+}
+$('toggleJson').addEventListener('click',()=>{
+  const pre=$('rawJson');const show=pre.style.display!=='block';
+  pre.style.display=show?'block':'none';
+  $('toggleJson').textContent=show?'Hide Raw JSON':'View Raw JSON';
+});
+
+/* ---------- setup pills ---------- */
+const setup={role:'DevOps Engineer',level:'Fresher',lang:'English',count:10,mode:'voice',speed:'normal'};
+document.querySelectorAll('.pills[data-group]').forEach(group=>{
+  group.addEventListener('click',e=>{
+    const b=e.target.closest('.pill');if(!b)return;
+    group.querySelectorAll('.pill').forEach(x=>x.classList.remove('sel'));
+    b.classList.add('sel');
+    const g=group.dataset.group;
+    setup[g]=g==='count'?parseInt(b.dataset.val):b.dataset.val;
+  });
+});
+function updateSetupNotice(){
+  $('setupNotice').textContent=profile
+    ?(profileIsSample?'Sample profile loaded (Gokul Rathod, DevOps). Questions will be based on the sample resume.'
+      :'Resume loaded for '+(profile.name||'you')+'. Questions will be based on your real skills and projects.')
+    :'No resume loaded yet — upload your resume first from My Resume, or use the sample resume.';
+}
+updateSetupNotice();
+
+/* ---------- voice (Priya) ---------- */
+let chosenVoice=null,muted=false,speakToken=0,recognition=null,listening=false;
+function speechRate(){return setup.speed==='slow'?0.78:0.92;}
+function voiceScore(v){
+  const n=v.name.toLowerCase();let s=0;
+  if(/google/.test(n))s+=50;
+  if(/natural|neural|online/.test(n))s+=45;
+  if(/microsoft/.test(n))s+=25;
+  if(/female|woman|zira|aria|jenny|sonia|neerja|kalpana|swara|veena|priya|heera/.test(n))s+=30;
+  if(/en[-_]in/i.test(v.lang))s+=28;
+  if(/hi[-_]in/i.test(v.lang))s+=18;
+  if(/^en/i.test(v.lang))s+=12;
+  if(/espeak|robot|fred|albert|zarvox/.test(n))s-=80;
+  if(/male|david|daniel|ravi|hemant/.test(n)&&!/female/.test(n))s-=25;
   return s;
 }
-function rankedVoices() {
-  return (speechSynthesis.getVoices() || [])
-    .filter(v => /^(en|hi)/i.test(v.lang))
-    .sort((a, b) => voiceScore(b) - voiceScore(a));
+function fillVoices(){
+  if(!('speechSynthesis' in window))return;
+  const vs=(speechSynthesis.getVoices()||[]).filter(v=>/^(en|hi)/i.test(v.lang))
+    .sort((a,b)=>voiceScore(b)-voiceScore(a)).slice(0,8);
+  const sel=$('voicePicker');const prev=sel.value;sel.innerHTML='';
+  vs.forEach(v=>{const o=document.createElement('option');o.value=v.name;o.textContent=v.name+' ('+v.lang+')';sel.appendChild(o);});
+  if(vs.length){chosenVoice=vs.find(v=>v.name===prev)||vs[0];sel.value=chosenVoice.name;}
+  sel.onchange=()=>{chosenVoice=speechSynthesis.getVoices().find(v=>v.name===sel.value)||chosenVoice;};
 }
-function fillVoices() {
-  const vs = rankedVoices().slice(0, 8);
-  const sel = $('voiceSel'); sel.innerHTML = '';
-  vs.forEach((v, i) => {
-    const o = document.createElement('option');
-    o.value = v.name; o.textContent = v.name + ' (' + v.lang + ')';
-    sel.appendChild(o);
-  });
-  if (vs.length) chosenVoice = vs[0];
-  sel.onchange = () => chosenVoice =
-    speechSynthesis.getVoices().find(v => v.name === sel.value) || chosenVoice;
+if('speechSynthesis' in window){fillVoices();speechSynthesis.onvoiceschanged=fillVoices;}
+function setOrb(state,status,sub){
+  $('priyaOrb').dataset.state=state||'idle';
+  const bar=$('voiceBar');
+  bar.classList.toggle('on',setup.mode==='voice');
+  bar.classList.toggle('speaking',state==='speaking');
+  bar.classList.toggle('listening',state==='listening');
+  if(status)$('voiceStatus').textContent=status;
+  if(sub)$('voiceSub').textContent=sub;
 }
-if ('speechSynthesis' in window) {
-  fillVoices();
-  speechSynthesis.onvoiceschanged = fillVoices;
-}
-$('testVoice').addEventListener('click', () =>
-  speak('Hello, I am Priya. I will take your interview today. Are you ready?', true));
-
-let speakToken = 0;
-function setOrb(state, status) {
-  const orb = $('orb');
-  orb.className = 'orb' + (state ? ' ' + state : '');
-  $('wave').className = 'wave' + (state === 'speaking' || state === 'listening' ? ' on' : '');
-  if (status) $('priyaStatus').textContent = status;
-}
-function speak(text, force) {
-  return new Promise(resolve => {
-    if ((!voiceMode && !force) || muted || !('speechSynthesis' in window)) {
-      resolve(); return;
-    }
-    const token = ++speakToken;
-    speechSynthesis.cancel();
-    stopMic();
-    const sentences = String(text).match(/[^.!?]+[.!?]?/g) || [text];
-    let i = 0;
-    setOrb('speaking', 'Priya is speaking…');
-    const next = () => {
-      if (token !== speakToken || i >= sentences.length) {
-        if (token === speakToken) setOrb('', 'Priya is ready');
-        resolve(); return;
+function speak(text,force){
+  return new Promise(resolve=>{
+    if((setup.mode!=='voice'&&!force)||muted||!('speechSynthesis' in window)){resolve();return;}
+    const token=++speakToken;
+    speechSynthesis.cancel();stopMic();
+    const sentences=String(text).match(/[^.!?]+[.!?]?/g)||[text];
+    let i=0;
+    setOrb('speaking','Priya is speaking…','Listen to the question, then answer by speaking.');
+    const next=()=>{
+      if(token!==speakToken||i>=sentences.length){
+        if(token===speakToken)setOrb('idle','Priya is ready','Speak or type your answer, then submit.');
+        resolve();return;
       }
-      const u = new SpeechSynthesisUtterance(sentences[i].trim());
-      if (chosenVoice) { u.voice = chosenVoice; u.lang = chosenVoice.lang; }
-      else u.lang = selLang === 'Hinglish' ? 'hi-IN' : 'en-IN';
-      u.rate = speechRate * (0.97 + Math.random() * 0.06);
-      u.pitch = 1.02; u.volume = 1;
-      u.onend = () => { i++; setTimeout(next, 220); };
-      u.onerror = () => { i++; next(); };
+      const u=new SpeechSynthesisUtterance(sentences[i].trim());
+      if(chosenVoice){u.voice=chosenVoice;u.lang=chosenVoice.lang;}
+      else u.lang=setup.lang==='Hinglish'?'hi-IN':'en-IN';
+      u.rate=speechRate()*(0.97+Math.random()*0.06);u.pitch=1.02;u.volume=1;
+      u.onend=()=>{i++;setTimeout(next,220);};
+      u.onerror=()=>{i++;next();};
       speechSynthesis.speak(u);
     };
     next();
   });
 }
+function testVoice(){speak('Hello, I am Priya. I will take your interview today. Are you ready?',true);}
 
-/* ---- microphone ---- */
-function startMic() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) {
-    $('micNote').textContent = 'Microphone speech is not supported in this browser. Please type your answer.';
-    return;
-  }
+/* ---------- microphone ---------- */
+function startMic(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){$('micNote').textContent='Microphone speech is not supported in this browser. Please type your answer.';return;}
   stopMic();
-  recognition = new SR();
-  recognition.lang = selLang === 'Hinglish' ? 'hi-IN' : 'en-IN';
-  recognition.interimResults = true; recognition.continuous = true;
-  const base = $('answerBox').value;
-  recognition.onresult = e => {
-    let txt = '';
-    for (const r of e.results) txt += r[0].transcript;
-    $('answerBox').value = (base ? base + ' ' : '') + txt;
+  recognition=new SR();
+  recognition.lang=setup.lang==='Hinglish'?'hi-IN':'en-IN';
+  recognition.interimResults=true;recognition.continuous=true;
+  const base=$('answer').value;
+  recognition.onresult=e=>{
+    let txt='';for(const r of e.results)txt+=r[0].transcript;
+    $('answer').value=(base?base+' ':'')+txt;updateWordCount();
   };
-  recognition.onerror = e => {
-    listening = false; $('micBtn').textContent = '🎙 Start Mic';
-    setOrb('', 'Priya is ready');
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed')
-      $('micNote').textContent = 'Microphone permission is blocked. Allow mic permission for this site, or type your answer.';
+  recognition.onerror=e=>{
+    listening=false;$('micBtn').textContent='🎙 Answer by Speaking';setOrb('idle','Priya is ready');
+    if(e.error==='not-allowed'||e.error==='service-not-allowed')
+      $('micNote').textContent='Microphone permission is blocked. Allow mic permission for this site, or type your answer.';
   };
-  recognition.onend = () => {
-    listening = false; $('micBtn').textContent = '🎙 Start Mic';
-    if (!interviewDone) setOrb('', 'Priya is ready');
+  recognition.onend=()=>{
+    listening=false;$('micBtn').textContent='🎙 Answer by Speaking';
+    if(!interviewDone)setOrb('idle','Priya is ready');
   };
-  try {
-    recognition.start(); listening = true;
-    $('micBtn').textContent = '⏹ Stop Mic';
-    setOrb('listening', 'Now answer — Priya is listening…');
-    $('micNote').textContent = '';
-  } catch (e) { /* already running */ }
+  try{
+    recognition.start();listening=true;
+    $('micBtn').textContent='⏹ Stop Mic';
+    setOrb('listening','Now answer — Priya is listening…','Your words appear in the answer box. You can edit before submitting.');
+    $('micNote').textContent='';
+  }catch(e){/* already running */}
 }
-function stopMic() {
-  if (recognition) { try { recognition.stop(); } catch (e) {} recognition = null; }
-  listening = false;
-  const b = $('micBtn'); if (b) b.textContent = '🎙 Start Mic';
+function stopMic(){
+  if(recognition){try{recognition.stop();}catch(e){}recognition=null;}
+  listening=false;const b=$('micBtn');if(b)b.textContent='🎙 Answer by Speaking';
 }
-$('micBtn').addEventListener('click', () => listening ? stopMic() : startMic());
-$('muteBtn').addEventListener('click', () => {
-  muted = !muted;
-  if (muted) { speakToken++; speechSynthesis.cancel(); setOrb('', 'Voice muted'); }
-  $('muteBtn').textContent = muted ? 'Unmute Voice' : 'Mute Voice';
-});
-$('replayBtn').addEventListener('click', async () => {
-  if (currentQ) { await speak(currentQ.question); if (voiceMode) startMic(); }
-});
+function toggleMic(){listening?stopMic():startMic();}
+function toggleMute(){
+  muted=!muted;
+  if(muted){speakToken++;if('speechSynthesis' in window)speechSynthesis.cancel();setOrb('idle','Voice muted','Tap "Turn voice on" to hear Priya again.');}
+  $('muteBtn').textContent=muted?'🔊 Turn voice on':'🔇 Turn voice off';
+}
+async function replayQuestion(){
+  if(currentQ){await speak(currentQ.question,true);if(setup.mode==='voice'&&!interviewDone)startMic();}
+}
+function updateWordCount(){
+  const n=$('answer').value.trim()?$('answer').value.trim().split(/\s+/).length:0;
+  $('wordCount').textContent=n+' words';
+}
+$('answer').addEventListener('input',updateWordCount);
 
-/* ---- interview flow ---- */
-function addMsg(who, text) {
-  const d = document.createElement('div');
-  d.className = 'msg' + (who === 'You' ? ' me' : '');
-  d.innerHTML = '<b>' + esc(who) + ':</b> ' + esc(text);
-  $('transcript').appendChild(d);
-  $('transcript').scrollTop = $('transcript').scrollHeight;
+/* ---------- interview flow (stateless: state sent back every call) ---------- */
+let sessionId=null,sessionState=null,currentQ=null,totalQ=0,interviewDone=false;
+let pendingNext=null,pendingFinished=false,pendingClosing='',lastModelAnswer='';
+let timerIv=null,timerSec=0,currentRoleLabel='',reportSaved=false;
+function startTimer(){
+  stopTimer();timerSec=0;$('timer').textContent='00:00';
+  timerIv=setInterval(()=>{timerSec++;
+    $('timer').textContent=String(Math.floor(timerSec/60)).padStart(2,'0')+':'+String(timerSec%60).padStart(2,'0');},1000);
 }
-async function showQuestion(q) {
-  currentQ = q;
-  $('qMeta').innerHTML = '<span class="qtag">' + esc(q.category) + '</span> ' +
-    '<span style="color:#93a4d4;font-size:14px">Question ' + q.number + ' of ' + q.total +
-    (q.is_followup ? ' · Follow-up' : '') + ' · ' + esc(q.topic) + '</span>';
-  $('questionText').textContent = q.question;
-  $('progBar').style.width = ((q.number - 1) / q.total * 100) + '%';
-  $('answerBox').value = '';
-  $('feedback').style.display = 'none';
-  $('answerArea').style.display = 'block';
-  addMsg('Priya', q.question);
+function stopTimer(){if(timerIv){clearInterval(timerIv);timerIv=null;}}
+function addMsg(who,text){
+  const d=document.createElement('div');
+  d.className='msg'+(who==='You'?' candidate':'');
+  d.innerHTML='<div class="m-avatar">'+(who==='You'?'You':'P')+'</div><div class="bubble"><b class="who">'+esc(who)+'</b>'+esc(text)+'</div>';
+  $('transcriptMsgs').appendChild(d);
+  $('transcript').scrollTop=$('transcript').scrollHeight;
+}
+async function showQuestion(q){
+  currentQ=q;
+  const cat=q.is_followup?'Followup':(q.category||'Technical');
+  $('qCat').className='cat '+cat;$('qCat').textContent=q.is_followup?'Follow-up':cat;
+  $('qCount').textContent='Question '+q.number+' of '+q.total+(q.topic?' · '+q.topic:'');
+  $('qText').textContent=q.question;
+  $('qHint').textContent=q.is_followup?'Priya is following up on your last answer — go a little deeper.':'Answer in 4–6 lines, like you would in a real interview.';
+  $('progressBar').style.width=((q.number-1)/q.total*100)+'%';
+  $('answer').value='';updateWordCount();
+  $('feedback').classList.remove('on');
+  $('answerCard').style.display='block';
+  addMsg('Priya',q.question);
   await speak(q.question);
-  if (voiceMode && !interviewDone) startMic();
-  else setOrb('', 'Priya is ready');
+  if(setup.mode==='voice'&&!interviewDone)startMic();
+  else setOrb('idle','Priya is ready','Type your answer, then submit.');
 }
-
-$('startBtn').addEventListener('click', async () => {
-  if (!lastData) { showError('Please parse your resume first.'); return; }
-  $('startBtn').disabled = true;
-  $('startBtn').textContent = 'Priya is preparing your questions…';
-  try {
-    const res = await fetch('/api/interview/start', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ profile: lastData, role: $('roleSel').value,
-        level: $('levelSel').value, language: selLang, question_count: selCount })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || 'Could not start the interview.');
-    sessionId = data.session_id; sessionState = data.state; totalQ = data.total_questions;
-    interviewDone = false;
-    $('setup').style.display = 'none';
-    $('report').style.display = 'none';
-    $('interview').style.display = 'block';
-    $('transcript').innerHTML = '';
-    loadAiStatus();
-    if (data.note) $('micNote').textContent = data.note;
-    $('interview').scrollIntoView({ behavior: 'smooth' });
-    addMsg('Priya', data.greeting);
+async function startInterview(topicRole,topicCount){
+  if(!profile){useSample();}
+  const role=topicRole||setup.role;
+  const count=topicCount||setup.count;
+  currentRoleLabel=role;reportSaved=false;
+  const btn=$('startBtn');btn.disabled=true;btn.textContent='Priya is preparing your questions…';
+  try{
+    const res=await fetch('/api/interview/start',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({profile:profile,role:role,level:setup.level,language:setup.lang,question_count:count})});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok)throw new Error(data.detail||'Could not start the interview.');
+    sessionId=data.session_id;sessionState=data.state;totalQ=data.total_questions;
+    interviewDone=false;pendingNext=null;pendingFinished=false;
+    $('roomMeta').textContent=role+' · '+setup.level+' · '+setup.lang;
+    $('transcriptMsgs').innerHTML='';
+    go('room');loadAiStatus();startTimer();
+    if(data.note)$('micNote').textContent=data.note;
+    addMsg('Priya',data.greeting);
     await speak(data.greeting);
     await showQuestion(data.question);
-  } catch (e) {
-    showError(e.message);
-  } finally {
-    $('startBtn').disabled = false;
-    $('startBtn').textContent = 'Start Interview';
+  }catch(e){
+    alert(e.message||'Could not start the interview.');
+  }finally{
+    btn.disabled=false;btn.textContent='Start the Interview →';
   }
-});
-
-$('submitBtn').addEventListener('click', async () => {
-  const answer = $('answerBox').value.trim();
-  if (!answer) { $('micNote').textContent = 'Please speak or type your answer first.'; return; }
-  stopMic();
-  $('submitBtn').disabled = true;
-  $('submitBtn').textContent = 'Priya is checking your answer…';
-  setOrb('', 'Priya is thinking…');
-  addMsg('You', answer);
-  try {
-    const res = await fetch('/api/interview/answer', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session_id: sessionId, state: sessionState, answer })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || 'Something went wrong.');
-    if (data.state) sessionState = data.state;
-    const f = data.feedback;
-    lastModelAnswer = f.model_answer || '';
-    $('feedback').innerHTML =
-      '<div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">' +
-      '<div class="score-big">' + f.score + '<span style="font-size:18px">/10</span></div>' +
-      '<div style="flex:1;min-width:220px"><b>Priya:</b> ' + esc(f.acknowledgement) + '</div></div>' +
-      '<div class="fb-cols"><div class="good"><h4>✓ What was good</h4>' +
-      list(f.good_points) + '</div><div class="miss"><h4>✗ What was missing</h4>' +
-      list(f.missing_points) + '</div></div>' +
-      (f.model_answer ? '<div class="model"><b>Model answer:</b><br>' + esc(f.model_answer) +
-        '<div class="row"><button class="btn ghost" id="listenModel" type="button" style="margin:0;padding:9px 18px">🔊 Listen to Model Answer</button></div></div>' : '') +
-      '<div class="row"><button class="btn" id="nextBtn" type="button" style="margin:0">' +
-      (data.finished ? 'See Report Card' : 'Next Question') + '</button></div>' +
-      (data.note ? '<p style="color:#fde68a;margin-top:10px">' + esc(data.note) + '</p>' : '');
-    $('feedback').style.display = 'block';
-    $('answerArea').style.display = 'none';
-    $('progBar').style.width = (currentQ.number / totalQ * 100) + '%';
-    const lm = $('listenModel');
-    if (lm) lm.addEventListener('click', () => speak(lastModelAnswer, true));
-    addMsg('Priya', f.acknowledgement + ' (Score: ' + f.score + '/10)');
-    await speak(f.acknowledgement + ' Your score is ' + f.score + ' out of 10.');
-    $('nextBtn').addEventListener('click', async () => {
-      if (data.finished) {
-        interviewDone = true;
-        addMsg('Priya', data.closing);
-        await speak(data.closing);
-        showReport();
-      } else {
-        await showQuestion(data.next_question);
-      }
-    });
-  } catch (e) {
-    $('micNote').textContent = e.message;
-  } finally {
-    $('submitBtn').disabled = false;
-    $('submitBtn').textContent = 'Submit Answer';
-  }
-});
-
-async function showReport() {
-  try {
-    const r = await (await fetch('/api/interview/report', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session_id: sessionId, state: sessionState })
-    })).json();
-    const pct = Math.round(r.overall_score * 10);
-    const cats = Object.entries(r.category_scores).map(([c, v]) =>
-      '<div class="item"><h4>' + esc(c) + ' — ' + v + '/10</h4>' +
-      '<div class="progress" style="margin:8px 0 0"><i style="width:' + (v * 10) + '%"></i></div></div>').join('');
-    const review = r.review.map((x, i) =>
-      '<div class="item"><h4>' + (i + 1) + '. ' + esc(x.question) +
-      ' <span style="color:#7dd3fc">(' + x.score + '/10)</span></h4>' +
-      '<p style="color:#cbd5f5;line-height:1.6;margin:6px 0"><b>Your answer:</b> ' + esc(x.answer) + '</p>' +
-      (x.model_answer ? '<p style="color:#a7f3d0;line-height:1.6"><b>Model answer:</b> ' + esc(x.model_answer) + '</p>' : '') +
-      '</div>').join('');
-    $('report').innerHTML =
-      '<h3><span class="dot"></span>Your Report Card</h3>' +
-      '<div class="ring-wrap"><div class="ring" id="scoreRing"><div><div>' +
-      '<div class="score-big" id="scoreNum">0</div><div style="color:#93a4d4">out of 10</div>' +
-      '</div></div></div></div>' +
-      '<p style="line-height:1.7;text-align:center;max-width:640px;margin:8px auto">' + esc(r.summary) + '</p>' +
-      '<div class="fb-cols"><div class="good"><h4>★ Strong topics</h4>' +
-      (r.strong_topics.length ? list(r.strong_topics) : '<p class="empty">Keep practising to build strong topics.</p>') +
-      '</div><div class="miss"><h4>◎ Focus next</h4>' +
-      (r.weak_topics.length ? list(r.weak_topics) : '<p class="empty">No weak topics. Well done!</p>') +
-      '</div></div>' +
-      '<h3 style="margin-top:22px"><span class="dot"></span>Category Scores</h3>' + cats +
-      '<h3 style="margin-top:22px"><span class="dot"></span>Practice Plan</h3>' + list(r.practice_plan) +
-      '<h3 style="margin-top:22px"><span class="dot"></span>Question Review</h3>' + review +
-      '<div class="row"><button class="btn" id="retakeBtn" type="button" style="margin:0">Retake Interview</button></div>';
-    $('interview').style.display = 'none';
-    $('report').style.display = 'block';
-    $('report').scrollIntoView({ behavior: 'smooth' });
-    let n = 0; const target = r.overall_score;
-    const iv = setInterval(() => {
-      n = Math.min(target, n + target / 28);
-      $('scoreNum').textContent = n.toFixed(1);
-      $('scoreRing').style.setProperty('--p', Math.round(n * 10));
-      if (n >= target) clearInterval(iv);
-    }, 40);
-    if (r.overall_score >= 7) confetti();
-    $('retakeBtn').addEventListener('click', () => {
-      $('report').style.display = 'none';
-      $('setup').style.display = 'block';
-      $('setup').scrollIntoView({ behavior: 'smooth' });
-    });
-  } catch (e) { showError('Could not load the report card.'); }
 }
-function confetti() {
-  const box = document.createElement('div'); box.className = 'confetti';
-  const colors = ['#38bdf8', '#a78bfa', '#f472b6', '#34d399', '#fbbf24'];
-  for (let i = 0; i < 90; i++) {
-    const p = document.createElement('i');
-    p.style.left = Math.random() * 100 + 'vw';
-    p.style.background = colors[i % colors.length];
-    p.style.animationDelay = (Math.random() * 0.7) + 's';
-    p.style.transform = 'rotate(' + (Math.random() * 360) + 'deg)';
+async function submitAnswer(){
+  const answer=$('answer').value.trim();
+  if(!answer){$('micNote').textContent='Please speak or type your answer first.';return;}
+  stopMic();
+  const btn=$('submitBtn');btn.disabled=true;btn.textContent='Priya is checking your answer…';
+  setOrb('thinking','Priya is thinking…','Checking your answer against the key points.');
+  addMsg('You',answer);
+  try{
+    const res=await fetch('/api/interview/answer',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({session_id:sessionId,state:sessionState,answer:answer})});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok)throw new Error(data.detail||'Something went wrong.');
+    if(data.state)sessionState=data.state;
+    const f=data.feedback;
+    lastModelAnswer=f.model_answer||'';
+    pendingNext=data.next_question||null;
+    pendingFinished=!!data.finished;
+    pendingClosing=data.closing||'';
+    $('fbScore').textContent=f.score;
+    $('fbTitle').textContent='Feedback — '+(f.score>=7?'Strong answer':f.score>=5?'Good start, keep improving':'Let us improve this one');
+    $('fbSub').textContent=f.acknowledgement||'';
+    $('fbGood').innerHTML=(f.good_points&&f.good_points.length?f.good_points:['You attempted the question — that is the first step.']).map(i=>'<li>'+esc(i)+'</li>').join('');
+    $('fbMiss').innerHTML=(f.missing_points&&f.missing_points.length?f.missing_points:['Nothing major missing. Well done!']).map(i=>'<li>'+esc(i)+'</li>').join('');
+    $('fbModel').textContent=lastModelAnswer||'—';
+    $('fbNote').textContent=data.note||'';
+    $('fbNote').style.display=data.note?'block':'none';
+    $('nextBtn').textContent=pendingFinished?'See Report Card →':'Next Question →';
+    $('feedback').classList.add('on');
+    $('answerCard').style.display='none';
+    $('progressBar').style.width=(currentQ.number/totalQ*100)+'%';
+    addMsg('Priya',(f.acknowledgement||'')+' (Score: '+f.score+'/10)');
+    $('feedback').scrollIntoView({behavior:'smooth',block:'start'});
+    await speak((f.acknowledgement||'')+' Your score is '+f.score+' out of 10.');
+  }catch(e){
+    $('micNote').textContent=e.message||'Something went wrong.';
+    setOrb('idle','Priya is ready');
+  }finally{
+    btn.disabled=false;btn.textContent='Submit Answer';
+  }
+}
+function speakModel(){if(lastModelAnswer)speak(lastModelAnswer,true);}
+async function nextQuestion(){
+  if(pendingFinished){
+    interviewDone=true;stopTimer();stopMic();
+    if(pendingClosing){addMsg('Priya',pendingClosing);await speak(pendingClosing);}
+    showReport();
+  }else if(pendingNext){
+    await showQuestion(pendingNext);
+  }
+}
+
+/* ---------- report card ---------- */
+async function showReport(){
+  try{
+    const res=await fetch('/api/interview/report',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({session_id:sessionId,state:sessionState})});
+    const r=await res.json().catch(()=>({}));
+    if(!res.ok)throw new Error(r.detail||'Could not load the report card.');
+    $('reportMeta').textContent=currentRoleLabel+' · '+setup.level+' · '+setup.lang;
+    $('verdict').textContent=r.summary||'';
+    $('catScores').innerHTML=Object.entries(r.category_scores||{}).map(([c,v])=>
+      '<div class="cat-row"><b>'+esc(c)+'<span>'+v+'/10</span></b><div class="bar cyan"><i style="width:'+(v*10)+'%"></i></div></div>').join('')
+      ||'<p class="sub">No category scores yet.</p>';
+    $('strongList').innerHTML=(r.strong_topics&&r.strong_topics.length?r.strong_topics:['Keep practising to build strong topics.']).map(i=>'<li>'+esc(i)+'</li>').join('');
+    $('weakReportList').innerHTML=(r.weak_topics&&r.weak_topics.length?r.weak_topics:['No weak topics. Well done!']).map(i=>'<li>'+esc(i)+'</li>').join('');
+    $('reviewList').innerHTML=(r.review||[]).map((x,i)=>
+      '<details class="review-item"><summary>'+(i+1)+'. '+esc(x.question)+' <span class="score-pill '+scoreCls(x.score)+'">'+x.score+'/10</span></summary>'+
+      '<div class="body"><b>Your answer:</b> '+esc(x.answer)+
+      (x.model_answer?'<br><br><b>Model answer:</b> '+esc(x.model_answer):'')+'</div></details>').join('');
+    $('planList').innerHTML=(r.practice_plan||[]).map(i=>'<li>'+esc(i)+'</li>').join('');
+    go('report');
+    const target=r.overall_score||0;let n=0;
+    $('overallScore').textContent='0';
+    $('ringArc').style.strokeDashoffset=515;
+    requestAnimationFrame(()=>{$('ringArc').style.strokeDashoffset=515-(515*target/10);});
+    const iv=setInterval(()=>{
+      n=Math.min(target,n+target/28||0.1);
+      $('overallScore').textContent=n.toFixed(1);
+      if(n>=target)clearInterval(iv);
+    },40);
+    if(target>=7)confetti();
+    if(!reportSaved){
+      reportSaved=true;
+      const h=loadHistory();
+      h.unshift({role:currentRoleLabel,meta:setup.level+' · '+(r.review?r.review.length:totalQ)+' questions · '+new Date().toLocaleDateString('en-IN'),
+        score:target,date:new Date().toISOString().slice(0,10),weak:r.weak_topics||[]});
+      saveHistory(h);
+    }
+  }catch(e){
+    alert(e.message||'Could not load the report card.');
+  }
+}
+function confetti(){
+  const box=document.createElement('div');box.className='confetti';
+  const colors=['#38bdf8','#a78bfa','#f472b6','#34d399','#fbbf24'];
+  for(let i=0;i<90;i++){
+    const p=document.createElement('i');
+    p.style.left=Math.random()*100+'vw';
+    p.style.background=colors[i%colors.length];
+    p.style.setProperty('--delay',(Math.random()*0.7)+'s');
+    p.style.setProperty('--dur',(2.4+Math.random()*1.2)+'s');
+    p.style.setProperty('--drift',(Math.random()*160-80)+'px');
     box.appendChild(p);
   }
   document.body.appendChild(box);
-  setTimeout(() => box.remove(), 3800);
+  setTimeout(()=>box.remove(),4200);
 }
 
+/* ---------- practice library (real mini-interviews via same API) ---------- */
+const TOPICS=[
+  {name:'Terraform',desc:'State, modules, plan/apply and real project scenarios.',cls:'t1',role:'Terraform (DevOps)'},
+  {name:'Kubernetes & EKS',desc:'Pods, deployments, scaling and EKS project questions.',cls:'t2',role:'Kubernetes and EKS (DevOps)'},
+  {name:'AWS Core',desc:'EC2, S3, VPC, IAM, RDS and 3-tier architecture.',cls:'t3',role:'AWS Cloud'},
+  {name:'Docker & CI/CD',desc:'Images, containers, Jenkins and GitHub Actions pipelines.',cls:'t4',role:'Docker and CI/CD (DevOps)'},
+  {name:'Monitoring',desc:'CloudWatch, Prometheus, Grafana, alerts and dashboards.',cls:'t5',role:'Monitoring and Alerting (DevOps)'},
+  {name:'HR Round',desc:'Self introduction, strengths, and why should we hire you.',cls:'t6',role:'HR Interview'}
+];
+$('topicGrid').innerHTML=TOPICS.map((t,i)=>
+  '<button class="topic tilt '+t.cls+'" onclick="startPractice('+i+')"><h3>'+esc(t.name)+'</h3><p>'+esc(t.desc)+'</p><div class="t-meta"><span>3 questions</span><span>Start →</span></div></button>').join('');
+function startPractice(i){
+  const t=TOPICS[i];
+  startInterview(t.role+' Practice',3);
+}
+
+/* hero parallax (demo 3D feel) */
+const hero=$('hero');
+if(hero&&window.matchMedia('(hover:hover)').matches){
+  hero.addEventListener('mousemove',e=>{
+    const r=hero.getBoundingClientRect();
+    hero.style.setProperty('--px',((e.clientX-r.left)/r.width-0.5).toFixed(3));
+    hero.style.setProperty('--py',((e.clientY-r.top)/r.height-0.5).toFixed(3));
+  });
+}
 </script>
+
 </body>
 </html>
