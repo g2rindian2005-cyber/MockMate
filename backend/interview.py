@@ -39,7 +39,7 @@ def api_key():
 
 
 def model_name():
-    return os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
+    return os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 
 
 def ai_status():
@@ -85,12 +85,25 @@ def gemini_json(prompt, timeout=45):
         "generationConfig": {"temperature": 0.7,
                              "responseMimeType": "application/json"},
     }
-    resp = httpx.post(GEMINI_URL.format(model=model_name()), json=body,
-                      headers={"x-goog-api-key": key,
-                               "Content-Type": "application/json"},
-                      timeout=timeout)
-    resp.raise_for_status()
-    return parse_gemini_response(resp.json())
+    # Try the configured model first, then fallbacks (older models get
+    # retired / quota-limited; a retired model must not kill real AI).
+    models = [model_name()]
+    for fallback in ("gemini-2.5-flash", "gemini-2.5-flash-lite",
+                     "gemini-2.0-flash"):
+        if fallback not in models:
+            models.append(fallback)
+    last_error = None
+    for model in models:
+        try:
+            resp = httpx.post(GEMINI_URL.format(model=model), json=body,
+                              headers={"x-goog-api-key": key,
+                                       "Content-Type": "application/json"},
+                              timeout=timeout)
+            resp.raise_for_status()
+            return parse_gemini_response(resp.json())
+        except Exception as exc:  # noqa: BLE001 - try next model
+            last_error = exc
+    raise last_error
 
 
 # ------------------------------------------------------------------- prompts
