@@ -101,7 +101,15 @@ def gemini_json(prompt, timeout=18):
                               headers={"x-goog-api-key": key,
                                        "Content-Type": "application/json"},
                               timeout=timeout)
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                detail = ""
+                try:
+                    detail = (resp.json().get("error") or {}).get(
+                        "message", "")[:160]
+                except Exception:
+                    pass
+                raise RuntimeError(
+                    f"HTTP {resp.status_code} {model}: {detail}")
             return parse_gemini_response(resp.json())
         except Exception as exc:  # noqa: BLE001 - try next model
             last_error = exc
@@ -696,9 +704,7 @@ def start_session(profile, role, level, language, count):
             questions = ai_questions(profile, role, level, language, count)
             used_ai = True
         except Exception as exc:
-            status = getattr(getattr(exc, "response", None),
-                             "status_code", None)
-            reason = f"HTTP {status}" if status else type(exc).__name__
+            reason = str(exc)[:200] or type(exc).__name__
             note = ("Real AI could not be reached (" + reason + "), so "
                     "this interview is running on the demo brain.")
     if not questions:
