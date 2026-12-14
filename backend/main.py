@@ -11,7 +11,7 @@ import os
 from typing import Optional
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -26,26 +26,58 @@ except ImportError:
 
 try:
     from .parser import parse_resume
-    from . import interview
+    from . import interview, tts
 except ImportError:  # running inside backend/ directly
     from parser import parse_resume
     import interview
+    import tts
 
 app = FastAPI(title="MockMate", version="0.3.0")
 FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
 MAX_SIZE = 10 * 1024 * 1024  # 10 MB
 
 
+def _ai_status():
+    status = interview.ai_status()
+    status.update(tts.status())
+    return status
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "app": "MockMate", "phase": 3,
             "feature": "real resume parsing + AI interview",
-            "ai": interview.ai_status()}
+            "ai": _ai_status()}
 
 
 @app.get("/api/ai/status")
 def ai_status():
-    return interview.ai_status()
+    return _ai_status()
+
+
+class TTSRequest(BaseModel):
+    text: str
+    voice: Optional[str] = None
+    speed: str = "normal"
+    language: str = "English"
+
+
+@app.post("/api/tts")
+def text_to_speech(req: TTSRequest):
+    """Priya's real AI voice (Gemini TTS) as WAV audio.
+
+    503 = no key / provider error; the frontend then falls back to the
+    browser's built-in voice, so the interview never goes silent.
+    """
+    try:
+        wav = tts.synthesize(req.text, voice=req.voice, speed=req.speed,
+                             language=req.language)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except tts.TTSUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    return Response(content=wav, media_type="audio/wav",
+                    headers={"Cache-Control": "private, max-age=3600"})
 
 
 @app.post("/api/resume/parse")

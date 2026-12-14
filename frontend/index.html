@@ -472,12 +472,14 @@ pre.raw{display:none;white-space:pre-wrap;word-break:break-word;background:rgba(
           <button class="pill" data-val="slow">Slow<small>Extra clear, easy to follow</small></button>
           <button class="pill sel" data-val="normal">Normal<small>Clear, natural pace</small></button>
         </div>
-        <label class="flabel">Interviewer's voice — pick the most real-sounding one</label>
-        <select class="voice-picker" id="voicePicker" aria-label="Choose the interviewer voice"></select>
-        <p class="mic-note" style="margin-top:8px">Priya automatically uses the most natural voice your device offers. If another voice in this list sounds more real to you, pick it and tap Test voice. Voice quality depends on your device and browser — Chrome usually has the most natural voices. Pick the voice that sounds most natural to you.</p>
+        <label class="flabel">Priya's real AI voice — pick the one you like <span class="ai-badge ai-real" id="realVoiceBadge" style="margin-left:8px">Real AI voice</span></label>
+        <select class="voice-picker" id="realVoicePicker" aria-label="Choose Priya's real AI voice"></select>
+        <p class="mic-note" style="margin-top:8px" id="realVoiceNote">This is Priya's real human-like AI voice. Pick a voice, tap Test voice, and choose the one that sounds best to you. Your choice is saved in this browser.</p>
+        <label class="flabel">Backup browser voice — used only if the real AI voice is unavailable</label>
+        <select class="voice-picker" id="voicePicker" aria-label="Choose the backup browser voice"></select>
         <div style="display:flex;gap:11px;flex-wrap:wrap;align-items:center;margin-top:14px">
           <button class="btn ghost small" onclick="testVoice()">🔊 Test voice</button>
-          <span class="mic-note" id="testVoiceNote">Hear the AI voice before you start. If it is not clear, choose Slow.</span>
+          <span class="mic-note" id="testVoiceNote">Hear Priya's real AI voice before you start. If it is not clear, choose Slow.</span>
         </div>
         <div class="notice">Priya behaves like a real interviewer: she greets you by name, checks if you are ready, acknowledges every answer, asks a follow-up when you mention something interesting, and closes with a summary. In voice mode she speaks aloud, then the microphone opens automatically — speak your answer, it appears in the text box, and you can edit it before submitting. If the microphone is blocked (for example inside an app frame), you will still hear the question and can type your answer.</div>
         <div class="notice" id="setupNotice">No resume loaded yet — upload your original resume PDF first from My Resume. Priya asks questions only from your real resume.</div>
@@ -597,8 +599,14 @@ $('nav').addEventListener('click',e=>{const b=e.target.closest('button[data-view
 async function loadAiStatus(){
   try{
     const s=await (await fetch('/api/ai/status')).json();
-    const txt=s.ai_configured?'● Real AI connected ('+s.model+')':'● Demo brain — add a Gemini API key for real AI';
+    realVoiceAvailable=!!s.real_voice_available;
+    const txt=s.ai_configured?('● Real AI connected ('+s.model+')'+(realVoiceAvailable?' · Real AI voice':'')):'● Demo brain — add a Gemini API key for real AI';
     ['aiBadge','aiBadge2'].forEach(id=>{const el=$(id);if(el){el.textContent=txt;el.className='ai-badge '+(s.ai_configured?'ai-real':'ai-demo');}});
+    const rvb=$('realVoiceBadge');
+    if(rvb){rvb.textContent=realVoiceAvailable?'Real AI voice':'Browser voice (real AI voice unavailable)';
+      rvb.className='ai-badge '+(realVoiceAvailable?'ai-real':'ai-demo');}
+    if(!realVoiceAvailable&&$('realVoiceNote'))
+      $('realVoiceNote').textContent='Real AI voice is not available right now, so Priya will use the backup browser voice below.';
   }catch(e){/* checked again on start */}
 }
 loadAiStatus();
@@ -746,6 +754,31 @@ updateSetupNotice();
 
 /* ---------- voice (Priya) ---------- */
 let chosenVoice=null,muted=false,speakToken=0,recognition=null,listening=false;
+/* Priya's REAL AI voice (Gemini TTS via /api/tts). Browser voice below is
+   only a fallback if the real voice is unavailable. */
+const REAL_VOICES=[
+  {name:'Aoede',label:'Aoede — Breezy & friendly (recommended)'},
+  {name:'Leda',label:'Leda — Youthful & cheerful'},
+  {name:'Sulafat',label:'Sulafat — Warm & sweet'},
+  {name:'Zephyr',label:'Zephyr — Bright & energetic'},
+  {name:'Callirrhoe',label:'Callirrhoe — Easy-going & relaxed'},
+  {name:'Kore',label:'Kore — Firm & confident'}
+];
+let realVoice='Aoede';
+try{const saved=localStorage.getItem('mockmate_priya_voice');
+  if(saved&&REAL_VOICES.some(v=>v.name===saved))realVoice=saved;}catch(e){}
+let realVoiceAvailable=null; /* null = not checked yet, still try */
+let currentAudio=null,currentAudioUrl=null,pendingSpeakResolve=null;
+function fillRealVoices(){
+  const sel=$('realVoicePicker');if(!sel)return;
+  sel.innerHTML='';
+  REAL_VOICES.forEach(v=>{const o=document.createElement('option');
+    o.value=v.name;o.textContent=v.label;sel.appendChild(o);});
+  sel.value=realVoice;
+  sel.onchange=()=>{realVoice=sel.value;
+    try{localStorage.setItem('mockmate_priya_voice',realVoice);}catch(e){}};
+}
+fillRealVoices();
 function speechRate(){return setup.speed==='slow'?0.78:0.92;}
 function voiceScore(v){
   const n=v.name.toLowerCase();let s=0;
@@ -779,19 +812,43 @@ function setOrb(state,status,sub){
   if(status)$('voiceStatus').textContent=status;
   if(sub)$('voiceSub').textContent=sub;
 }
-function speak(text,force){
+/* Stop whatever Priya is saying (real AI audio or browser voice) and
+   release anyone awaiting speak(), so mic flow never hangs. */
+function stopSpeech(){
+  speakToken++;
+  if('speechSynthesis' in window)speechSynthesis.cancel();
+  if(currentAudio){try{currentAudio.pause();}catch(e){}currentAudio=null;}
+  if(currentAudioUrl){URL.revokeObjectURL(currentAudioUrl);currentAudioUrl=null;}
+  if(pendingSpeakResolve){const r=pendingSpeakResolve;pendingSpeakResolve=null;r(false);}
+}
+async function speakRealVoice(text,token){
+  const res=await fetch('/api/tts',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({text:text,voice:realVoice,speed:setup.speed,language:setup.lang})});
+  if(!res.ok)throw new Error('tts '+res.status);
+  const blob=await res.blob();
+  if(token!==speakToken)return true; /* superseded while loading */
+  const url=URL.createObjectURL(blob);
+  const audio=new Audio(url);
+  currentAudio=audio;currentAudioUrl=url;
+  const played=await new Promise(resolve=>{
+    pendingSpeakResolve=resolve;
+    audio.onended=()=>resolve(true);
+    audio.onerror=()=>resolve(false);
+    audio.play().catch(()=>resolve(false));
+  });
+  if(pendingSpeakResolve)pendingSpeakResolve=null;
+  if(currentAudio===audio){currentAudio=null;}
+  if(currentAudioUrl===url){URL.revokeObjectURL(url);currentAudioUrl=null;}
+  return played;
+}
+function speakBrowserVoice(text,token){
   return new Promise(resolve=>{
-    if((setup.mode!=='voice'&&!force)||muted||!('speechSynthesis' in window)){resolve();return;}
-    const token=++speakToken;
-    speechSynthesis.cancel();stopMic();
+    if(!('speechSynthesis' in window)){resolve();return;}
     const sentences=String(text).match(/[^.!?]+[.!?]?/g)||[text];
     let i=0;
-    setOrb('speaking','Priya is speaking…','Listen to the question, then answer by speaking.');
     const next=()=>{
-      if(token!==speakToken||i>=sentences.length){
-        if(token===speakToken)setOrb('idle','Priya is ready','Speak or type your answer, then submit.');
-        resolve();return;
-      }
+      if(token!==speakToken||i>=sentences.length){resolve();return;}
       const u=new SpeechSynthesisUtterance(sentences[i].trim());
       if(chosenVoice){u.voice=chosenVoice;u.lang=chosenVoice.lang;}
       else u.lang=setup.lang==='Hinglish'?'hi-IN':'en-IN';
@@ -803,7 +860,25 @@ function speak(text,force){
     next();
   });
 }
-function testVoice(){speak('Hello, I am Priya. I will take your interview today. Are you ready?',true);}
+async function speak(text,force){
+  if((setup.mode!=='voice'&&!force)||muted||!text)return;
+  stopSpeech();stopMic();
+  const token=speakToken;
+  setOrb('speaking','Priya is speaking…','Listen to the question, then answer by speaking.');
+  let done=false;
+  if(realVoiceAvailable!==false){
+    try{done=await speakRealVoice(String(text),token);}
+    catch(e){done=false;realVoiceAvailable=false;}
+  }
+  if(!done&&token===speakToken&&!muted)
+    await speakBrowserVoice(String(text),token);
+  if(token===speakToken)
+    setOrb('idle','Priya is ready','Speak or type your answer, then submit.');
+}
+function testVoice(){
+  const first=(profile&&profile.name)?profile.name.split(' ')[0]:'Gokul';
+  speak('Hello '+first+', I am Priya. I will ask you a few questions from your resume. Are you ready? Do not worry, I only bite wrong answers, not people!',true);
+}
 
 /* ---------- microphone ---------- */
 function startMic(){
@@ -841,7 +916,7 @@ function stopMic(){
 function toggleMic(){listening?stopMic():startMic();}
 function toggleMute(){
   muted=!muted;
-  if(muted){speakToken++;if('speechSynthesis' in window)speechSynthesis.cancel();setOrb('idle','Voice muted','Tap "Turn voice on" to hear Priya again.');}
+  if(muted){stopSpeech();setOrb('idle','Voice muted','Tap "Turn voice on" to hear Priya again.');}
   $('muteBtn').textContent=muted?'🔊 Turn voice on':'🔇 Turn voice off';
 }
 async function replayQuestion(){

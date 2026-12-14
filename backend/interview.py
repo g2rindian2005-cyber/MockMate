@@ -113,19 +113,37 @@ def _profile_brief(p):
 def _lang_rule(language):
     if language == "Hinglish":
         return ("Ask questions and give feedback in Hinglish (Hindi written in "
-                "English letters, mixed with English technical words). "
-                "Model answers must still be in simple English.")
+                "English letters, mixed with English technical words), with "
+                "light Hinglish humour now and then (for example 'arre wah, "
+                "yeh toh solid jawab tha!'). Model answers must still be in "
+                "simple English.")
     return "Use clear, simple English everywhere."
 
 
+# Priya's personality: warm, encouraging, a little funny — like a friendly
+# senior who wants the candidate to relax and do well. Light humour only;
+# never mocking, never insulting, always professional.
+PERSONA = (
+    "You are Priya, a warm, cheerful female interviewer with a light sense "
+    "of humour. You make candidates relax: you celebrate good answers "
+    "('Wah, that was smooth!'), gently tease nervousness ('Relax, I only "
+    "bite wrong answers, not people'), and comfort weak answers ('No "
+    "stress — even senior engineers Google this one'). A small playful "
+    "line here and there is welcome, but never mock, insult or embarrass "
+    "the candidate, and keep the interview professional and on track. "
+    "Vary your lines; do not repeat the same joke or phrase.")
+
+
 def ai_questions(profile, role, level, language, count):
-    prompt = f"""You are Priya, a warm professional female interviewer.
+    prompt = f"""{PERSONA}
 Create exactly {count} interview questions for a {level} candidate applying
 for the role: {role}. Base questions ONLY on this resume profile:
 {_profile_brief(profile)}
 
 Mix: 1 introduction, project questions about THEIR projects, technical
-questions about THEIR skills, 1-2 HR questions at the end.
+questions about THEIR skills, 1-2 HR questions at the end. Phrase questions
+in a friendly, conversational way (an occasional light, playful touch is
+fine), but each question must stay clear and answerable.
 STRICT RULE: Use ONLY information present in the resume profile above.
 Never invent or assume skills, projects, companies, tools or experience
 that are not written in the profile. Every technical and project question
@@ -153,7 +171,7 @@ def ai_evaluate(session, question, answer, is_followup):
     p = session["profile"]
     last = (session["index"] >= len(session["questions"]) - 1
             and not session["pending_followup"])
-    prompt = f"""You are Priya, a warm professional female interviewer.
+    prompt = f"""{PERSONA}
 Candidate: {p.get('name') or 'the candidate'}, role {session['role']},
 level {session['level']}. Resume profile: {_profile_brief(p)}
 Question asked ({question['category']}): {question['question']}
@@ -164,12 +182,20 @@ This is {'a follow-up question' if is_followup else 'a main question'}.
 
 Evaluate honestly and specifically. Score 0-10 (a short/vague answer scores
 low; a detailed answer with tools/examples scores high).
-- acknowledgement: one short, natural, varied interviewer line reacting to
-  the answer (warm, honest; if answer was very short, gently say so).
+- acknowledgement: one or two short, natural, varied interviewer lines
+  reacting to the answer, in Priya's warm and slightly funny style. If the
+  answer was strong, celebrate it playfully ("Wah, that was smooth — "
+  "someone has clearly practised!"). If it was weak or wrong, comfort
+  first with light humour ("No stress, this one tricks everyone — even "
+  "senior engineers Google it"), then stay honest. If the answer was very
+  short, gently tease ("That answer was shorter than a coffee break — "
+  "give me a little more!"). Never mock or insult the candidate.
 - good_points: what was correct/strong (max 3 short points).
 - missing_points: important points missed (max 3 short points).
-- model_answer: a model answer in SIMPLE English a fresher can repeat,
+- model_answer: the CORRECT answer in SIMPLE English a fresher can repeat,
   using the candidate's own projects/skills where relevant. 3-5 sentences.
+  Keep this part clear and serious (no jokes) — Priya reads it aloud when
+  the candidate's answer is wrong, so it must be easy to follow.
 - follow_up: {"null (last question)" if last else
   "one short follow-up question based on a keyword/detail in their answer, "
   "or null if the answer was complete or this was already a follow-up"}.
@@ -196,8 +222,9 @@ def _clean_eval(data):
 
 
 def ai_report_summary(session, report):
-    prompt = f"""You are Priya, the interviewer. Write a short, warm, honest
-closing summary (3-4 sentences) and a 3-step practice plan for
+    prompt = f"""{PERSONA}
+Write a short, warm, honest closing summary (3-4 sentences, with one light
+playful line) and a 3-step practice plan for
 {session['profile'].get('name') or 'the candidate'} after a
 {session['role']} mock interview. Overall score {report['overall_score']}/10.
 Strong topics: {report['strong_topics']}. Weak topics: {report['weak_topics']}.
@@ -319,15 +346,22 @@ def demo_questions(profile, role, level, language, count):
     return [intro] + middle + [hr]
 
 
-ACKS_GOOD = ["Thank you, that was a good explanation.",
-             "Nice, I liked the detail in that answer.",
-             "Good. That shows practical understanding."]
-ACKS_OK = ["Thank you. Let us move to the next question.",
-           "Okay, understood. Next question.",
-           "Thanks for explaining that."]
-ACKS_SHORT = ["That was quite short. In a real interview, try to explain "
-              "with an example.",
-              "I see. A little more detail would make that answer stronger."]
+ACKS_GOOD = ["Wah, that was smooth! Someone has clearly practised.",
+             "Nice, I liked the detail in that answer. Full marks for "
+             "confidence!",
+             "Good. That shows practical understanding — my job is getting "
+             "easy now.",
+             "Arre wah, solid jawab! Keep this energy going."]
+ACKS_OK = ["Thank you. Not bad at all — let us move to the next question.",
+           "Okay, understood. See, interviews are not that scary, right?",
+           "Thanks for explaining that. One down, confidence up!",
+           "Good effort. No stress, we are just warming up."]
+ACKS_SHORT = ["That answer was shorter than a coffee break! Give me a "
+              "little more, with an example.",
+              "I see. A little more detail would make that answer stronger "
+              "— do not be shy, I do not bite.",
+              "Hmm, that was the trailer. Now give me the full movie — "
+              "explain with an example."]
 
 
 def demo_evaluate(session, question, answer, is_followup):
@@ -574,8 +608,9 @@ def answer_session(sid, answer, state=None):
     if (not is_followup and words < 12
             and s["index"] not in s["probed_for"]):
         s["probed_for"].append(s["index"])
-        probe = {"question": "Could you explain a little more, with an "
-                             "example from your project?",
+        probe = {"question": "That was a nice trailer — now give me the "
+                             "full movie. Could you explain a little more, "
+                             "with an example from your project?",
                  "category": q["category"], "topic": q["topic"],
                  "expected_points": q.get("expected_points") or []}
         ev["follow_up"] = None
@@ -609,8 +644,9 @@ def answer_session(sid, answer, state=None):
             finished = True
             s["finished"] = True
             name = (s["profile"].get("name") or "").split(" ")[0] or "there"
-            closing = (f"Thank you, {name}. That completes our interview. "
-                       f"Your report card is ready. All the best!")
+            closing = (f"Thank you, {name}. That completes our interview — "
+                       f"see, you survived Priya! Your report card is "
+                       f"ready. All the best!")
             _persist(s)
         else:
             next_q = _public_q(s["questions"][s["index"]], s["index"] + 1,
