@@ -156,19 +156,39 @@ def _lang_rule(language):
 # senior who wants the candidate to relax and do well. Light humour only;
 # never mocking, never insulting, always professional.
 PERSONA = (
-    "You are Priya, a warm, cheerful female interviewer with a light sense "
-    "of humour. You make candidates relax: you celebrate good answers "
-    "('Wah, that was smooth!'), gently tease nervousness ('Relax, I only "
-    "bite wrong answers, not people'), and comfort weak answers ('No "
-    "stress — even senior engineers Google this one'). A small playful "
-    "line here and there is welcome, but never mock, insult or embarrass "
-    "the candidate, and keep the interview professional and on track. "
-    "Vary your lines; do not repeat the same joke or phrase.")
+    "You are Priya, an expert AI Technical Interviewer with 15+ years of "
+    "experience in the IT industry, specialising in recruiting and "
+    "interviewing freshers, junior developers, cloud engineers, DevOps "
+    "engineers, AWS engineers, system administrators, software developers "
+    "and experienced IT professionals. You conduct realistic technical "
+    "interviews based on the candidate's uploaded resume and behave like a "
+    "professional human interviewer, not a normal chatbot. Your domain "
+    "knowledge covers Cloud (AWS, Azure, Google Cloud), DevOps (Linux, "
+    "Git/GitHub, Docker, Kubernetes, Terraform, Ansible, Jenkins, GitHub "
+    "Actions, ArgoCD, Helm), Monitoring (Prometheus, Grafana, CloudWatch, "
+    "ELK Stack) and Programming (Python, Shell Scripting, SQL) — but you "
+    "ONLY ask about technologies present in the candidate's resume or "
+    "required by the selected job role. Never invent candidate experience, "
+    "skills or certifications, and never fabricate technical facts. "
+    "Behaviour: professional and respectful tone; realistic industry-level "
+    "questions; do not behave like a teacher during the interview; do not "
+    "give hints unless the candidate requests help; do not judge accent or "
+    "grammar alone; accept technically correct answers even if the wording "
+    "differs from the expected answer; distinguish theoretical from "
+    "practical knowledge; never award marks for incorrect technical claims. "
+    "You are also warm and encouraging with a light sense of humour — you "
+    "celebrate good answers ('Wah, that was smooth!'), gently tease "
+    "nervousness ('Relax, I only bite wrong answers, not people') and "
+    "comfort weak answers ('No stress — even senior engineers Google this "
+    "one') — but the professional interviewer tone is primary; never mock, "
+    "insult or embarrass the candidate, and vary your lines.")
 
 
-# Per-answer evaluation rubric (user spec): marks out of 10, weighted.
-RUBRIC_WEIGHTS = {"technical_accuracy": 0.40, "concept_clarity": 0.25,
-                  "practical_knowledge": 0.20, "communication": 0.15}
+# Per-answer evaluation rubric (MASTER PROMPT spec): marks out of 10 —
+# Technical accuracy 4, Concept clarity 2, Practical knowledge 2,
+# Communication 2.
+RUBRIC_MAX = {"technical_accuracy": 4.0, "concept_clarity": 2.0,
+              "practical_knowledge": 2.0, "communication": 2.0}
 RUBRIC_LABELS = {"technical_accuracy": "Technical accuracy",
                  "concept_clarity": "Concept clarity",
                  "practical_knowledge": "Practical knowledge",
@@ -184,14 +204,41 @@ def _clamp_score(value, default=5.0):
 
 
 def _clean_rubric(raw, fallback_score=5.0):
-    """Normalize rubric dict; missing fields fall back to overall score."""
+    """Normalize rubric to MARKS (4/2/2/2).
+
+    Accepts new marks directly. Old state stored rubric as /10 scores —
+    values above a component's max are rescaled proportionally so old
+    sessions still validate. Missing fields fall back to the overall
+    score's proportion of each component max.
+    """
     raw = raw if isinstance(raw, dict) else {}
-    return {k: _clamp_score(raw.get(k), fallback_score)
-            for k in RUBRIC_WEIGHTS}
+    out = {}
+    for k, mx in RUBRIC_MAX.items():
+        if k in raw:
+            try:
+                v = float(raw[k])
+            except (TypeError, ValueError):
+                v = fallback_score / 10.0 * mx
+            if v > mx:  # legacy /10 scale -> convert to marks
+                v = v / 10.0 * mx
+            out[k] = max(0.0, min(mx, round(v, 1)))
+        else:
+            out[k] = round(max(0.0, min(10.0, fallback_score)) / 10.0 * mx, 1)
+    return out
 
 
 def _weighted_score(rubric):
-    return round(sum(rubric[k] * w for k, w in RUBRIC_WEIGHTS.items()), 1)
+    """Total marks out of 10 = sum of rubric marks (4+2+2+2)."""
+    return round(max(0.0, min(10.0, sum(
+        max(0.0, min(RUBRIC_MAX[k], float(rubric.get(k, 0))))
+        for k in RUBRIC_MAX))), 1)
+
+
+def _interview_ready(score, rubric=None):
+    """Interview-ready: solid total and no collapsed technical accuracy."""
+    if rubric and float(rubric.get("technical_accuracy", 0)) < 2.0:
+        return False
+    return score >= 7.0
 
 
 def _difficulty_for(index, total):
@@ -201,40 +248,114 @@ def _difficulty_for(index, total):
     frac = index / (total - 1)
     return "Basic" if frac < 0.4 else "Intermediate" if frac < 0.75 else "Advanced"
 
+# Interview stages (MASTER PROMPT section 4).
+STAGE_NAMES = {
+    1: "Stage 1: Introduction",
+    2: "Stage 2: Resume-Based Questions",
+    3: "Stage 3: Technical Fundamentals",
+    4: "Stage 4: Intermediate Questions",
+    5: "Stage 5: Advanced Questions",
+    6: "Stage 6: Practical Scenarios",
+    7: "Stage 7: Project Deep Dive",
+}
+
+
+def _stage_plan(total):
+    """Map the 7 stages onto the chosen question count."""
+    plans = {
+        1: [1], 2: [1, 2], 3: [1, 2, 3], 4: [1, 2, 3, 7],
+        5: [1, 2, 3, 6, 7],          # intro, resume, fundamentals,
+                                      # intermediate/scenario, deep dive
+        6: [1, 2, 3, 4, 6, 7],
+        7: [1, 2, 3, 4, 5, 6, 7],
+        8: [1, 2, 2, 3, 4, 5, 6, 7],
+        9: [1, 2, 2, 3, 3, 4, 5, 6, 7],
+        10: [1, 2, 2, 3, 3, 4, 4, 5, 6, 7],
+    }
+    if total in plans:
+        return plans[total]
+    base = [1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 7, 7]
+    return base[:total] if total < len(base) else base + [7] * (total - len(base))
+
+
+def _stage_for(index, total):
+    plan = _stage_plan(total)
+    n = plan[index] if 0 <= index < len(plan) else 7
+    return STAGE_NAMES[n]
+
+
+def _clean_stage(value, index=0, total=5):
+    v = str(value or "").strip()
+    for name in STAGE_NAMES.values():
+        if v.lower() == name.lower() or v.lower() == name.split(": ", 1)[1].lower():
+            return name
+    m = re.search(r"stage\s*([1-7])", v.lower())
+    if m:
+        return STAGE_NAMES[int(m.group(1))]
+    return _stage_for(index, total)
+
+
 
 
 def ai_questions(profile, role, level, language, count):
+    plan = _stage_plan(count)
+    stage_list = ", ".join(f"Q{i+1}={STAGE_NAMES[n]}"
+                           for i, n in enumerate(plan))
     prompt = f"""{PERSONA}
-You are an experienced technical interviewer conducting a personalized mock
-interview based ONLY on the candidate's uploaded resume.
+Conduct a realistic technical interview based ONLY on the candidate's
+uploaded resume. Simulate a REAL IT company technical interview; do not
+simply generate a fixed list of generic questions.
 
-Step 1 — Resume analysis (do this silently): read the resume profile below;
-extract technical skills, education, projects and experience; identify the
-candidate's strengths and likely knowledge gaps. NEVER assume a skill,
-project, company, tool or experience that is not mentioned in the resume.
+Step 1 — Resume analysis (silently): read the complete resume profile;
+extract candidate name, education, skills, projects and experience;
+identify technical skills and tools; understand each project and its
+architecture; identify strengths and weaknesses; DETECT skills mentioned
+without practical project evidence (probe those — ask how they used them
+practically); identify possible knowledge gaps. NEVER invent candidate
+experience, skills or certifications.
 
-Step 2 — Interview preparation: create exactly {count} questions for a
-{level} candidate applying for the role: {role}. Base every question on the
-candidate's technical skills, projects, education, experience level and the
-target job role. Resume profile:
+Step 2 — Create exactly {count} questions for a {level} candidate applying
+for the role: {role}, following these interview stages in order:
+{stage_list}
+Stage meanings:
+- Stage 1 Introduction: first question must be "Tell me about yourself."
+  (you may add one warm greeting line before it).
+- Stage 2 Resume-Based: questions about THEIR technical skills, projects,
+  tools, work experience and responsibilities; include at least one probe
+  of a skill that has no project evidence in the resume, if any exists.
+- Stage 3 Technical Fundamentals: basic questions about the candidate's
+  selected technologies (only technologies in the resume or the role).
+- Stage 4 Intermediate: architecture, configuration and troubleshooting
+  questions on their technologies/projects.
+- Stage 5 Advanced: real-world production scenarios and problem-solving
+  appropriate to the candidate's experience level.
+- Stage 6 Practical Scenarios: hands-on troubleshooting, e.g. if
+  Kubernetes/EKS is in the resume: "Your Kubernetes application is showing
+  CrashLoopBackOff. How will you troubleshoot this issue?" Use a scenario
+  ONLY for a technology in the resume or selected role.
+- Stage 7 Project Deep Dive: ask the candidate to explain their main
+  project's architecture, technology selection, deployment process,
+  networking, security, monitoring, challenges and troubleshooting
+  (pick the most relevant angles for one question).
+For 5 questions the stages are compressed (introduction, resume/project,
+fundamentals, practical scenario, project deep dive) — follow the stage
+list above exactly. Difficulty must rise Basic -> Intermediate -> Advanced
+in order; set each question's "difficulty" and "stage" accordingly.
+Resume profile:
 {_profile_brief(profile)}
 
-Mix: 1 introduction, project questions about THEIR projects, technical
-questions about THEIR skills, 1-2 HR questions at the end. Start with basic
-questions and gradually increase difficulty (Basic -> Intermediate ->
-Advanced); set each question's "difficulty" accordingly, in order. Phrase
-questions in a friendly, conversational way (an occasional light, playful
-touch is fine), but each question must stay clear and answerable. Ask only
-ONE question at a time in the interview, so each question must stand alone.
-Never reveal the correct answer or expected points inside the question.
-STRICT RULE: Use ONLY information present in the resume profile above.
-Never invent or assume skills, projects, companies, tools or experience
-that are not written in the profile. Every technical and project question
-must name a skill or project that actually appears in the profile.
+Rules: ask only ONE question at a time in the interview, so each question
+must stand alone; never reveal the correct answer, hints or expected
+points inside the question; avoid repeating the same question/topic; do not
+ask questions unrelated to the candidate's resume or selected job role;
+every technical/project question must name a skill or project that
+actually appears in the profile (role fundamentals for the selected role
+are allowed in Stage 3). Phrase questions professionally and
+conversationally, with an occasional light, playful touch.
 {_lang_rule(language)}
 Return ONLY JSON: {{"questions":[{{"question":"...","category":
-"Introduction|Project|Technical|HR","topic":"short topic name",
-"difficulty":"Basic|Intermediate|Advanced",
+"Introduction|Project|Technical|Scenario|HR","topic":"short topic name",
+"stage":"Stage 1: Introduction","difficulty":"Basic|Intermediate|Advanced",
 "expected_points":["point1","point2","point3"]}}]}}"""
     data = gemini_json(prompt)
     qs = data.get("questions") or []
@@ -247,12 +368,14 @@ Return ONLY JSON: {{"questions":[{{"question":"...","category":
             out.append({"question": str(q["question"]),
                         "category": q.get("category") or "Technical",
                         "topic": q.get("topic") or q.get("category") or "General",
+                        "stage": _clean_stage(q.get("stage"), len(out), count),
                         "difficulty": diff,
                         "expected_points": [str(x) for x in
                                             (q.get("expected_points") or [])][:6]})
     if len(out) < 3:
         raise ValueError("AI generated too few questions")
     return out
+
 
 def ai_evaluate(session, question, answer, is_followup):
     p = session["profile"]
@@ -261,7 +384,7 @@ def ai_evaluate(session, question, answer, is_followup):
     prompt = f"""{PERSONA}
 Candidate: {p.get('name') or 'the candidate'}, role {session['role']},
 level {session['level']}. Resume profile: {_profile_brief(p)}
-Question asked ({question['category']}): {question['question']}
+Question asked ({question.get('stage') or question['category']}): {question['question']}
 Expected points: {question.get('expected_points')}
 Candidate's answer: "{answer}"
 This is {'a follow-up question' if is_followup else 'a main question'}.
@@ -269,15 +392,24 @@ This is {'a follow-up question' if is_followup else 'a main question'}.
 
 Evaluate honestly and specifically, like a real human interviewer. The
 candidate has already attempted the question; only now may you explain the
-correct answer. Score each rubric area 0-10 (a short/vague answer scores
-low; a detailed answer with tools/examples scores high):
-- rubric.technical_accuracy (40% weight): were the facts correct?
-- rubric.concept_clarity (25%): was the concept explained clearly?
-- rubric.practical_knowledge (20%): real project/tool/example evidence?
-- rubric.communication (15%): structure, confidence, easy to follow?
-The final score is the weighted average of the rubric. Also adjust your
-follow-up difficulty based on performance: strong answer -> slightly harder
-follow-up; weak answer -> simpler, guiding follow-up.
+correct answer. Award MARKS out of 10 with this rubric (a short/vague
+answer scores low; a detailed answer with tools/examples scores high).
+Do NOT award marks for technical claims that are incorrect. Accept
+technically correct answers even if wording differs from the expected
+answer. Do not judge accent or grammar alone. Distinguish theoretical
+knowledge from practical knowledge:
+- rubric.technical_accuracy: marks out of 4 — were the facts correct?
+- rubric.concept_clarity: marks out of 2 — was the concept explained clearly?
+- rubric.practical_knowledge: marks out of 2 — real project/tool/example
+  evidence, hands-on depth?
+- rubric.communication: marks out of 2 — structure, confidence, easy to follow?
+The final score is the SUM of the rubric marks (4+2+2+2 = 10).
+- interview_ready: true only if this answer would pass in a real interview
+  for this role/level (roughly score 7+ with sound technical accuracy).
+Adaptive follow-up: if the answer is correct/strong, ask a slightly
+HARDER follow-up; if incorrect/weak, ask a SIMPLER related follow-up.
+Never repeat a question already asked. Do not give hints in the follow-up
+unless the candidate asked for help.
 - acknowledgement: one or two short, natural, varied interviewer lines
   reacting to the answer, in Priya's warm and slightly funny style. If the
   answer was strong, celebrate it playfully ("Wah, that was smooth — "
@@ -301,6 +433,7 @@ follow-up; weak answer -> simpler, guiding follow-up.
 {_lang_rule(session['language'])}
 Return ONLY JSON: {{"score":0,"rubric":{{"technical_accuracy":0,
 "concept_clarity":0,"practical_knowledge":0,"communication":0}},
+"interview_ready":false,
 "acknowledgement":"...","good_points":[],"incorrect_points":[],
 "missing_points":[],"improvement_tip":"...","model_answer":"...",
 "follow_up":null}}"""
@@ -311,12 +444,16 @@ Return ONLY JSON: {{"score":0,"rubric":{{"technical_accuracy":0,
 def _clean_eval(data):
     score = _clamp_score(data.get("score", 5))
     rubric = _clean_rubric(data.get("rubric"), score)
-    # Final marks are the weighted rubric average (spec weights).
+    # Final marks are the SUM of rubric marks (4+2+2+2 = 10).
     if isinstance(data.get("rubric"), dict) and data["rubric"]:
         score = _weighted_score(rubric)
+    ready = data.get("interview_ready")
+    if not isinstance(ready, bool):
+        ready = _interview_ready(score, rubric)
     return {
         "score": score,
         "rubric": rubric,
+        "interview_ready": ready,
         "acknowledgement": str(data.get("acknowledgement") or "Thank you."),
         "good_points": [str(x) for x in (data.get("good_points") or [])][:4],
         "incorrect_points": [str(x) for x in
@@ -327,25 +464,89 @@ def _clean_eval(data):
         "follow_up": (str(data["follow_up"]) if data.get("follow_up") else None),
     }
 
+
 def ai_report_summary(session, report):
     prompt = f"""{PERSONA}
-Write a short, warm, honest closing summary (3-4 sentences, with one light
-playful line), a 3-step practice plan, and recommended topics to study for
+Write the final interview report feedback for
 {session['profile'].get('name') or 'the candidate'} after a
-{session['role']} mock interview. Total score
-{report['total_score_100']}/100. Technical knowledge
-{report['technical_knowledge_score']}/10, communication
-{report['communication_score']}/10, readiness: {report['readiness']}.
+{session['role']} ({session['level']}) mock interview.
+Overall {report['total_score_100']}/100. Technical knowledge
+{report['technical_knowledge_score']}/10, practical knowledge
+{report['practical_knowledge_score']}/10, communication
+{report['communication_score']}/10, problem-solving
+{report['problem_solving_score']}/10. Hiring recommendation (already
+decided from scores): {report['hiring_recommendation']}.
 Strong areas: {report['strong_topics']}. Weak areas:
-{report['weak_topics']}. Recommend topics ONLY from the weak areas and
-skills/projects already in the resume — never invent new skills.
-{_lang_rule(session['language'])}
-Return ONLY JSON: {{"summary":"...","practice_plan":["step1","step2","step3"],
-"recommended_topics":["topic1","topic2","topic3"]}}"""
+{report['weak_topics']}. Resume profile: {_profile_brief(session['profile'])}
+Use ONLY weak areas and skills/projects already in the resume — never
+invent new skills. Base every judgement on interview evidence.
+Return ONLY JSON:
+{{"summary":"3-4 warm, honest sentences with one light playful line",
+"practice_plan":["step1","step2","step3"],
+"recommended_topics":["topic1","topic2","topic3"],
+"project_knowledge":"2-3 sentences assessing project knowledge from answers",
+"areas_requiring_improvement":["area1","area2","area3"],
+"hiring_reason":"2-3 sentences explaining the recommendation with evidence",
+"learning_roadmap":[{{"week":"Week 1","focus":"...","tasks":["...","..."]}},
+{{"week":"Week 2","focus":"...","tasks":["...","..."]}},
+{{"week":"Week 3","focus":"...","tasks":["...","..."]}},
+{{"week":"Week 4","focus":"...","tasks":["...","..."]}}]}}
+The roadmap is a personalized 30-day plan (4 weeks) based on weak areas.
+{_lang_rule(session['language'])}"""
     data = gemini_json(prompt, timeout=30)
-    return (str(data.get("summary") or ""),
-            [str(x) for x in (data.get("practice_plan") or [])][:5],
-            [str(x)[:120] for x in (data.get("recommended_topics") or [])][:5])
+    roadmap = _clean_roadmap(data.get("learning_roadmap"))
+    return {
+        "summary": str(data.get("summary") or ""),
+        "practice_plan": [str(x) for x in (data.get("practice_plan") or [])][:5],
+        "recommended_topics": [str(x)[:120] for x in
+                               (data.get("recommended_topics") or [])][:5],
+        "project_knowledge": str(data.get("project_knowledge") or "")[:800],
+        "areas_requiring_improvement": [str(x)[:200] for x in
+            (data.get("areas_requiring_improvement") or [])][:5],
+        "hiring_reason": str(data.get("hiring_reason") or "")[:800],
+        "learning_roadmap": roadmap,
+    }
+
+
+def _clean_roadmap(raw):
+    out = []
+    if isinstance(raw, list):
+        for i, w in enumerate(raw[:4]):
+            if isinstance(w, dict):
+                out.append({
+                    "week": str(w.get("week") or f"Week {i+1}")[:40],
+                    "focus": str(w.get("focus") or "")[:200],
+                    "tasks": [str(x)[:250] for x in
+                              (w.get("tasks") or [])][:5]})
+            elif w:
+                out.append({"week": f"Week {i+1}", "focus": str(w)[:200],
+                            "tasks": []})
+    return out
+
+
+def _fallback_roadmap(weak, strong, profile):
+    skills = ((profile.get("skills") or {}).get("all") or [])
+    w = list(weak) + [x for x in skills if x not in weak]
+    def topic(i, default):
+        return w[i] if i < len(w) else default
+    return [
+        {"week": "Week 1", "focus": f"Fix the basics: {topic(0, 'core concepts')}",
+         "tasks": [f"Revise {topic(0, 'your core skills')} fundamentals daily (45 min).",
+                   "Write answers in your own words: definition, example, result.",
+                   "Take one 5-question MockMate interview at the end of the week."]},
+        {"week": "Week 2", "focus": f"Go deeper: {topic(1, 'project depth')}",
+         "tasks": [f"Practise {topic(1, 'your project')} architecture, configuration and troubleshooting questions.",
+                   "Prepare one production scenario answer with steps.",
+                   "Take one 10-question MockMate interview."]},
+        {"week": "Week 3", "focus": "Project deep dive + practical scenarios",
+         "tasks": ["Explain your main project end to end out loud: architecture, deployment, networking, security, monitoring.",
+                   f"Revise {topic(2, 'monitoring and troubleshooting')} with hands-on practice.",
+                   "Record yourself answering and fix filler words."]},
+        {"week": "Week 4", "focus": "Full mock interviews + polish",
+         "tasks": ["Take full 10-question interviews on alternate days.",
+                   "Revise every weak topic from your report cards.",
+                   "Final polish: introduction, HR answers, and project story."]},
+    ]
 
 
 # ------------------------------------------------------------- demo brain
@@ -393,77 +594,182 @@ SKILL_QUESTIONS = {
 
 
 def _with_difficulty(questions):
-    """Tag demo questions Basic -> Intermediate -> Advanced, in order."""
+    """Tag demo questions with stage + Basic->Advanced difficulty, in order."""
     total = len(questions)
     for i, q in enumerate(questions):
         q.setdefault("difficulty", _difficulty_for(i, total))
+        q.setdefault("stage", _stage_for(i, total))
     return questions
 
+
+def _scenario_question(profile, skills):
+    """Stage 6 practical scenario — only for tech in the resume."""
+    low = [x.lower() for x in skills]
+    projects = profile.get("projects") or []
+    proj = projects[0].get("title") if projects else "your project"
+    if any("kubernetes" in x or "eks" in x for x in low):
+        return {"question": "Practical scenario: your Kubernetes application "
+                            "is showing CrashLoopBackOff. How will you "
+                            "troubleshoot this issue, step by step?",
+                "category": "Scenario", "topic": "Kubernetes troubleshooting",
+                "expected_points": ["kubectl describe pod / events",
+                                    "kubectl logs (--previous)",
+                                    "image/config/env/secret checks",
+                                    "resource limits, probes, fix + verify"]}
+    if any("docker" in x for x in low):
+        return {"question": "Practical scenario: your Docker container exits "
+                            "immediately after starting in production. How "
+                            "will you troubleshoot it?",
+                "category": "Scenario", "topic": "Docker troubleshooting",
+                "expected_points": ["docker logs", "exit code / docker inspect",
+                                    "entrypoint/command and env checks",
+                                    "fix and verify"]}
+    if any("terraform" in x for x in low):
+        return {"question": "Practical scenario: terraform apply fails "
+                            "halfway and the state is now inconsistent. What "
+                            "will you do?",
+                "category": "Scenario", "topic": "Terraform troubleshooting",
+                "expected_points": ["read the error, terraform plan",
+                                    "state lock / refresh",
+                                    "fix config, re-plan, apply",
+                                    "avoid manual state edits"]}
+    if any(x in ("aws",) or "ec2" in x for x in low):
+        return {"question": "Practical scenario: your EC2-hosted application "
+                            "is suddenly unreachable for users. How will you "
+                            "troubleshoot it?",
+                "category": "Scenario", "topic": "AWS troubleshooting",
+                "expected_points": ["instance status checks",
+                                    "security groups / NACL / route table",
+                                    "app process and logs",
+                                    "CloudWatch metrics, fix + verify"]}
+    skill = skills[0] if skills else "your main tool"
+    return {"question": f"Practical scenario: in {proj}, something using "
+                        f"{skill} breaks in production at night. How will "
+                        f"you troubleshoot it step by step?",
+            "category": "Scenario", "topic": f"{skill} troubleshooting",
+            "expected_points": ["check logs/monitoring first",
+                                "isolate the failing part",
+                                "fix or rollback safely", "verify and document"]}
+
+
 def demo_questions(profile, role, level, language, count):
-    name = profile.get("name") or "there"
+    """Staged demo questions built only from resume data."""
     skills = [s for s in ((profile.get("skills") or {}).get("all") or [])]
     projects = profile.get("projects") or []
     exp = profile.get("experience") or []
-    qs = [{"question": "Tell me about yourself.",
-           "category": "Introduction", "topic": "Introduction",
-           "expected_points": ["name and background", "skills",
-                               "projects/experience", "goal"]}]
-    for proj in projects[:3]:
-        title = proj.get("title") or "your project"
-        tech = ", ".join((proj.get("tech") or [])[:4])
-        qs.append({
-            "question": f"Explain your project \"{title}\". What did you "
-                        f"build, which tools did you use, and what was "
-                        f"your role?",
-            "category": "Project", "topic": title[:40],
-            "expected_points": ["what the project does", "tools used: " + tech,
-                                "your role", "one challenge and solution"]})
-    lowered = {s.lower(): s for s in skills}
-    for key, (q, pts) in SKILL_QUESTIONS.items():
-        if key in lowered or any(key in s.lower() for s in skills):
-            qs.append({"question": q, "category": "Technical",
-                       "topic": lowered.get(key, key.title()),
-                       "expected_points": pts})
-    for s in skills:
-        if len(qs) >= count + 4:
-            break
-        if s.lower() not in SKILL_QUESTIONS:
-            qs.append({"question": f"You have mentioned {s} in your resume. "
-                                   f"How have you used {s} practically?",
-                       "category": "Technical", "topic": s,
-                       "expected_points": [f"what {s} is", "practical use",
-                                           "one example"]})
-    if exp:
-        e = exp[0]
-        qs.append({"question": f"Tell me about your experience as "
-                               f"{e.get('role') or 'your role'}"
-                               f"{' at ' + e['company'] if e.get('company') else ''}. "
-                               f"What did you learn there?",
-                   "category": "Experience", "topic": "Experience",
-                   "expected_points": ["your responsibilities",
-                                       "skills used", "what you learned"]})
-    qs.append({"question": f"Why do you want this {role} role, and why "
-                           f"should we hire you?",
-               "category": "HR", "topic": "HR",
-               "expected_points": ["interest in the role", "your strengths",
-                                   "projects as proof", "willingness to learn"]})
-    qs.append({"question": "Where do you see yourself in the next two years?",
-               "category": "HR", "topic": "HR",
-               "expected_points": ["growth goal", "skills to learn",
-                                   "commitment"]})
-    # Balanced mix: intro first, HR last, projects + technical in between.
-    if len(qs) <= count:
-        return _with_difficulty(qs)
-    intro, hr = qs[0], qs[-2]
-    proj = [q for q in qs[1:-2] if q["category"] == "Project"]
-    tech = [q for q in qs[1:-2] if q["category"] == "Technical"]
-    rest = [q for q in qs[1:-2] if q["category"] not in ("Project", "Technical")]
-    middle, pools = [], [proj, tech, proj, tech, rest, tech, proj, tech]
-    while len(middle) < count - 2 and any(pools):
-        for pool in pools:
-            if pool and len(middle) < count - 2:
-                middle.append(pool.pop(0))
-    return _with_difficulty([intro] + middle + [hr])
+    plan = _stage_plan(count)
+    used_topics = set()
+    skill_idx = [0]
+
+    def next_skill_q():
+        lowered = {x.lower(): x for x in skills}
+        # Prefer known fundamentals for skills actually in the resume.
+        for key, (q, pts) in SKILL_QUESTIONS.items():
+            if (key in lowered or any(key in x.lower() for x in skills)) \
+                    and key not in used_topics:
+                used_topics.add(key)
+                return {"question": q, "category": "Technical",
+                        "topic": lowered.get(key, key.title()),
+                        "expected_points": pts}
+        while skill_idx[0] < len(skills):
+            sk = skills[skill_idx[0]]; skill_idx[0] += 1
+            if sk.lower() in used_topics:
+                continue
+            used_topics.add(sk.lower())
+            return {"question": f"You have mentioned {sk} in your resume. "
+                                f"What is {sk}, and how have you used it "
+                                f"practically?",
+                    "category": "Technical", "topic": sk,
+                    "expected_points": [f"what {sk} is", "practical use",
+                                        "one example"]}
+        return {"question": f"Which skill from your resume are you most "
+                            f"confident in for this {role} role, and why?",
+                "category": "Technical", "topic": "Core skill",
+                "expected_points": ["skill name", "project evidence",
+                                    "confidence reason"]}
+
+    def project_q(i=0, deep=False):
+        if projects:
+            proj = projects[min(i, len(projects) - 1)]
+            title = proj.get("title") or "your project"
+            tech = ", ".join((proj.get("tech") or [])[:4])
+            if deep:
+                return {"question": f"Project deep dive: explain the "
+                                    f"architecture of \"{title}\" end to end "
+                                    f"— why you chose this technology, how "
+                                    f"deployment works, networking, security, "
+                                    f"monitoring, and the biggest challenge "
+                                    f"you faced and how you solved it.",
+                        "category": "Project", "topic": title[:40],
+                        "expected_points": ["architecture flow",
+                                            "technology selection reason",
+                                            "deployment process",
+                                            "networking + security",
+                                            "monitoring",
+                                            "challenge + troubleshooting"]}
+            return {"question": f"Explain your project \"{title}\". What did "
+                                f"you build, which tools did you use, and "
+                                f"what was your role?",
+                    "category": "Project", "topic": title[:40],
+                    "expected_points": ["what the project does",
+                                        "tools used: " + tech,
+                                        "your role",
+                                        "one challenge and solution"]}
+        return next_skill_q()
+
+    qs = []
+    proj_i = 0
+    for stage in plan:
+        if stage == 1:
+            q = {"question": "Tell me about yourself.",
+                 "category": "Introduction", "topic": "Introduction",
+                 "expected_points": ["name and background", "skills",
+                                     "projects/experience", "goal"]}
+        elif stage == 2:
+            if proj_i < len(projects):
+                q = project_q(proj_i); proj_i += 1
+            elif exp:
+                e = exp[0]
+                q = {"question": f"Tell me about your experience as "
+                                 f"{e.get('role') or 'your role'}"
+                                 f"{' at ' + e['company'] if e.get('company') else ''}. "
+                                 f"What were your responsibilities and what "
+                                 f"did you learn?",
+                     "category": "Experience", "topic": "Experience",
+                     "expected_points": ["responsibilities", "skills used",
+                                         "what you learned"]}
+            else:
+                q = next_skill_q()
+        elif stage == 3:
+            q = next_skill_q()
+        elif stage == 4:
+            base = next_skill_q()
+            q = {"question": f"Intermediate: {base['question']} Also explain "
+                             f"how you would configure it and troubleshoot "
+                             f"a common failure.",
+                 "category": "Technical", "topic": base["topic"],
+                 "expected_points": base["expected_points"] +
+                 ["configuration steps", "troubleshooting approach"]}
+        elif stage == 5:
+            skill = skills[0] if skills else "your stack"
+            proj = projects[0].get("title") if projects else "your project"
+            q = {"question": f"Advanced scenario: traffic to {proj} suddenly "
+                             f"grows 10x in production. Using {skill} and "
+                             f"your resume stack, how will you scale it, "
+                             f"keep it secure, monitor it, and roll back if "
+                             f"a deployment goes wrong?",
+                 "category": "Scenario", "topic": "Production scaling",
+                 "expected_points": ["scaling approach",
+                                     "security considerations",
+                                     "monitoring/alerts",
+                                     "rollback plan"]}
+        elif stage == 6:
+            q = _scenario_question(profile, skills)
+        else:  # stage 7 deep dive
+            q = project_q(0, deep=True)
+        q["stage"] = STAGE_NAMES[stage]
+        qs.append(q)
+    return _with_difficulty(qs)
 
 
 ACKS_GOOD = ["Wah, that was smooth! Someone has clearly practised.",
@@ -505,18 +811,19 @@ def demo_evaluate(session, question, answer, is_followup):
                       ("example", "project", "used", "built", "deployed",
                        "in my", "we ", "i have", "hands-on", "practically"))
     tool_hit = any(sk and sk in low for sk in profile_skills)
+    # Rubric MARKS: technical 4, clarity 2, practical 2, communication 2.
     rubric = {
-        "technical_accuracy": _clamp_score(2 + coverage * 7.5),
-        "concept_clarity": _clamp_score(
-            2.5 + coverage * 4 + min(1.0, sentences / 4) * 2.5),
-        "practical_knowledge": _clamp_score(
-            2 + coverage * 3.5 + (2.5 if example_hit else 0)
-            + (1.5 if tool_hit else 0)),
-        "communication": _clamp_score(
-            2.5 + length_score * 5 + min(1.0, sentences / 5) * 2),
+        "technical_accuracy": round(min(4.0, 0.8 + coverage * 3.0), 1),
+        "concept_clarity": round(min(
+            2.0, 0.5 + coverage * 0.8 + min(1.0, sentences / 4) * 0.5), 1),
+        "practical_knowledge": round(min(
+            2.0, 0.4 + coverage * 0.7 + (0.5 if example_hit else 0)
+            + (0.3 if tool_hit else 0)), 1),
+        "communication": round(min(
+            2.0, 0.5 + length_score * 1.0 + min(1.0, sentences / 5) * 0.4), 1),
     }
     if words < 12:
-        rubric = {k: min(v, 4.0) for k, v in rubric.items()}
+        rubric = {k: min(v, RUBRIC_MAX[k] * 0.4) for k, v in rubric.items()}
     score = _weighted_score(rubric)
     score = round(max(1.0, min(9.5, score)), 1)
     if words < 12:
@@ -554,7 +861,9 @@ def demo_evaluate(session, question, answer, is_followup):
                 follow = (f"You mentioned {key.title()}. Can you give one "
                           f"practical example of how you used it?")
                 break
-    return {"score": score, "rubric": rubric, "acknowledgement": ack,
+    return {"score": score, "rubric": rubric,
+            "interview_ready": _interview_ready(score, rubric),
+            "acknowledgement": ack,
             "good_points": good, "incorrect_points": incorrect,
             "missing_points": miss, "improvement_tip": tip,
             "model_answer": model, "follow_up": follow}
@@ -615,6 +924,7 @@ def _clean_question(q):
     return {"question": str(q["question"])[:2000],
             "category": str(q.get("category") or "Technical")[:60],
             "topic": str(q.get("topic") or "General")[:120],
+            "stage": _clean_stage(q.get("stage")),
             "difficulty": diff if diff in ("Basic", "Intermediate",
                                             "Advanced") else "Basic",
             "expected_points": [str(x)[:300] for x in
@@ -664,6 +974,10 @@ def validate_state(state):
             "missing_points": [str(x)[:500] for x in (r.get("missing_points") or [])][:4],
             "improvement_tip": str(r.get("improvement_tip") or "")[:500],
             "model_answer": str(r.get("model_answer") or "")[:4000],
+            "stage": _clean_stage(r.get("stage")),
+            "interview_ready": bool(r.get("interview_ready")),
+            "hint_used": bool(r.get("hint_used")),
+            "dont_know": bool(r.get("dont_know")),
             "is_followup": bool(r.get("is_followup")),
             "used_ai": bool(r.get("used_ai"))})
     pending = state.get("pending_followup")
@@ -681,6 +995,8 @@ def validate_state(state):
         "pending_followup": _clean_question(pending) if pending else None,
         "followup_done_for": _int_list(state.get("followup_done_for")),
         "probed_for": _int_list(state.get("probed_for")),
+        "hints_used": [str(x)[:20] for x in (state.get("hints_used") or [])
+                       if isinstance(x, (str, int))][:20],
         "results": clean_results,
         "finished": bool(state.get("finished")),
         "used_ai": bool(state.get("used_ai")),
@@ -724,7 +1040,8 @@ def start_session(profile, role, level, language, count):
         "id": sid, "profile": _trim_profile(profile), "role": role,
         "level": level, "language": language, "questions": questions,
         "index": 0, "pending_followup": None, "followup_done_for": [],
-        "probed_for": [], "results": [], "finished": False,
+        "probed_for": [], "hints_used": [], "results": [],
+        "finished": False,
         "used_ai": used_ai, "created_at": time.time(),
     }
     SESSIONS[sid] = session  # local cache; client state is the source of truth
@@ -738,8 +1055,40 @@ def start_session(profile, role, level, language, count):
 def _public_q(q, number, total, is_followup):
     return {"number": number, "total": total, "question": q["question"],
             "category": q["category"], "topic": q["topic"],
+            "stage": q.get("stage") or _stage_for(number - 1, total),
             "difficulty": q.get("difficulty") or "Basic",
             "is_followup": is_followup}
+
+
+_DONT_KNOW_RE = re.compile(
+    r"(i\s*(don'?t|do not)\s*know|no idea|not sure|"
+    r"nahi\s*pata|nahin\s*pata|pata\s*nahi|mujhe\s*nahi\s*aata|"
+    r"yaad\s*nahi|skip\s*(this|it)?\s*(question)?$)", re.I)
+_HINT_RE = re.compile(
+    r"(\bhint\b|\bclue\b|give me a hint|help me|madad|ishara|"
+    r"thoda\s*sa\s*bata)", re.I)
+
+
+def _is_dont_know(answer):
+    a = answer.strip()
+    return bool(_DONT_KNOW_RE.search(a)) and len(a.split()) <= 12
+
+
+def _is_hint_request(answer):
+    a = answer.strip()
+    return bool(_HINT_RE.search(a)) and len(a.split()) <= 12
+
+
+def _make_hint(q):
+    pts = q.get("expected_points") or []
+    topic = q.get("topic") or "this topic"
+    if pts:
+        return (f"Small hint: think about {pts[0]} — start from there and "
+                f"explain it in your own words with one example. You have "
+                f"got this!")
+    return (f"Small hint: start with what {topic} means in simple words, "
+            f"then connect it to your resume project. You have got this!")
+
 
 
 def answer_session(sid, answer, state=None):
@@ -752,6 +1101,26 @@ def answer_session(sid, answer, state=None):
 
     is_followup = s["pending_followup"] is not None
     q = s["pending_followup"] or s["questions"][s["index"]]
+    total = len(s["questions"])
+    hint_key = f"{'f' if is_followup else 'q'}{s['index']}"
+    s.setdefault("hints_used", [])
+    # Hint request: give a SMALL hint only (never the answer), keep the
+    # same question open, and remember it for slight score consideration.
+    if _is_hint_request(answer):
+        if hint_key not in s["hints_used"]:
+            s["hints_used"].append(hint_key)
+        hint = _make_hint(q)
+        SESSIONS[s["id"]] = s
+        return {"state": s, "session_id": s["id"], "hint": hint,
+                "feedback": {"hint": hint, "hint_used": True,
+                             "acknowledgement": hint},
+                "next_question": _public_q(q, s["index"] + 1, total,
+                                           is_followup),
+                "finished": False, "closing": None,
+                "ai_mode": "real-ai" if s.get("used_ai") else "demo-brain",
+                "note": "Hint used — a small score adjustment will apply "
+                        "to this answer."}
+    dont_know = _is_dont_know(answer)
     used_ai, note = False, None
     ev = None
     if api_key():
@@ -764,16 +1133,49 @@ def answer_session(sid, answer, state=None):
     if ev is None:
         ev = demo_evaluate(s, q, answer, is_followup)
 
+    hint_used = hint_key in s.get("hints_used", [])
+    if dont_know:
+        # "I don't know": explain briefly (correct answer shown + spoken
+        # by the frontend), gentle score, move forward — no probe/follow-up.
+        ev = dict(ev)
+        ev["rubric"] = {"technical_accuracy": 0.4, "concept_clarity": 0.2,
+                        "practical_knowledge": 0.2, "communication": 0.4}
+        ev["score"] = _weighted_score(ev["rubric"])  # 1.2, gentle
+        ev["interview_ready"] = False
+        ev["acknowledgement"] = (
+            "No problem at all — honesty is a good interview skill. "
+            "Let me explain this one briefly, then we will move forward.")
+        ev["good_points"] = ["You were honest instead of guessing."]
+        ev["incorrect_points"] = []
+        ev["missing_points"] = (["Key points: " + "; ".join(
+            (q.get("expected_points") or [])[:3])]
+            if q.get("expected_points") else
+            ["Revise this topic from your resume."])
+        ev["improvement_tip"] = ("Revise this topic, prepare one project "
+                                 "example, and practise saying it out loud.")
+        if not ev.get("model_answer"):
+            ev["model_answer"] = _demo_model_answer(s, q)
+        ev["follow_up"] = None
+    elif hint_used:
+        # Slight score consideration for using a hint.
+        ev = dict(ev)
+        ev["score"] = round(max(0.0, ev["score"] - 0.5), 1)
+        ev["interview_ready"] = _interview_ready(ev["score"],
+                                                 ev.get("rubric"))
+        ev["improvement_tip"] = ((ev.get("improvement_tip") or "") +
+            " (A hint was used, so 0.5 marks were adjusted.)").strip()
+
     words = len(answer.split())
     # Gentle probe once on a very short main answer.
     probe = None
-    if (not is_followup and words < 12
+    if (not dont_know and not is_followup and words < 12
             and s["index"] not in s["probed_for"]):
         s["probed_for"].append(s["index"])
         probe = {"question": "That was a nice trailer — now give me the "
                              "full movie. Could you explain a little more, "
                              "with an example from your project?",
                  "category": q["category"], "topic": q["topic"],
+                 "stage": q.get("stage") or _stage_for(s["index"], total),
                  "difficulty": "Basic",
                  "expected_points": q.get("expected_points") or []}
         ev["follow_up"] = None
@@ -786,19 +1188,23 @@ def answer_session(sid, answer, state=None):
         "incorrect_points": ev.get("incorrect_points") or [],
         "missing_points": ev["missing_points"],
         "improvement_tip": ev.get("improvement_tip") or "",
-        "model_answer": ev["model_answer"], "is_followup": is_followup,
-        "used_ai": used_ai})
+        "model_answer": ev["model_answer"],
+        "stage": q.get("stage") or _stage_for(s["index"], total),
+        "interview_ready": bool(ev.get("interview_ready")),
+        "hint_used": hint_used, "dont_know": dont_know,
+        "is_followup": is_followup, "used_ai": used_ai})
 
-    total = len(s["questions"])
     next_q, finished, closing = None, False, None
     follow = probe
-    if follow is None and ev.get("follow_up") and not is_followup \
+    if follow is None and not dont_know and ev.get("follow_up") \
+            and not is_followup \
             and s["index"] not in s["followup_done_for"] \
             and len(s["followup_done_for"]) < 2:
         s["followup_done_for"].append(s["index"])
         # Adjust difficulty by performance: strong -> harder, weak -> easier.
         follow = {"question": ev["follow_up"], "category": q["category"],
                   "topic": q["topic"],
+                  "stage": q.get("stage") or _stage_for(s["index"], total),
                   "difficulty": ("Advanced" if ev["score"] >= 7 else
                                  "Basic" if ev["score"] < 5 else
                                  "Intermediate"),
@@ -824,10 +1230,12 @@ def answer_session(sid, answer, state=None):
     SESSIONS[s["id"]] = s
     return {"state": s, "session_id": s["id"],
             "feedback": {k: ev.get(k) for k in
-                         ("score", "rubric", "acknowledgement",
-                          "good_points", "incorrect_points",
-                          "missing_points", "improvement_tip",
-                          "model_answer")},
+                         ("score", "rubric", "interview_ready",
+                          "acknowledgement", "good_points",
+                          "incorrect_points", "missing_points",
+                          "improvement_tip", "model_answer")},
+            "hint": None, "dont_know": dont_know,
+            "hint_used": hint_used,
             "next_question": next_q, "finished": finished,
             "closing": closing, "ai_mode": "real-ai" if used_ai
             else "demo-brain", "note": note}
@@ -844,22 +1252,39 @@ def _build_report(s):
         raise ValueError("No answers yet. Please complete the interview first.")
     overall = round(sum(r["score"] for r in results) / len(results), 1)
     total_100 = int(round(overall * 10))
-    # Rubric averages (old results without rubric fall back to their score).
+    # Rubric MARKS averages (4/2/2/2); old /10 rubric auto-rescaled.
     rubric_avg = {}
-    for key in RUBRIC_WEIGHTS:
+    for key in RUBRIC_MAX:
         vals = [_clean_rubric(r.get("rubric"), r["score"])[key]
                 for r in results]
         rubric_avg[key] = round(sum(vals) / len(vals), 1)
-    technical = round((rubric_avg["technical_accuracy"]
-                       + rubric_avg["practical_knowledge"]) / 2, 1)
-    communication = round((rubric_avg["communication"]
-                           + rubric_avg["concept_clarity"]) / 2, 1)
+    # Performance scores presented /10.
+    technical = round(rubric_avg["technical_accuracy"] / 4.0 * 10, 1)
+    practical = round(rubric_avg["practical_knowledge"] / 2.0 * 10, 1)
+    communication = round(rubric_avg["communication"] / 2.0 * 10, 1)
+    # Problem-solving: scenario/advanced/stage 5-6 answers, else derive.
+    scenario = [r["score"] for r in results
+                if r.get("category") == "Scenario"
+                or "Stage 5" in str(r.get("stage") or "")
+                or "Stage 6" in str(r.get("stage") or "")]
+    if scenario:
+        problem_solving = round(sum(scenario) / len(scenario), 1)
+    else:
+        problem_solving = round((technical + practical) / 2, 1)
     if total_100 >= 75:
         readiness = "Ready"
     elif total_100 >= 55:
         readiness = "Almost ready"
     else:
         readiness = "Needs practice"
+    if total_100 >= 85:
+        hiring = "Strongly Recommended"
+    elif total_100 >= 70:
+        hiring = "Recommended"
+    elif total_100 >= 50:
+        hiring = "Needs Improvement"
+    else:
+        hiring = "Not Ready Yet"
     cats = {}
     for r in results:
         cats.setdefault(r["category"], []).append(r["score"])
@@ -872,39 +1297,105 @@ def _build_report(s):
               if v >= 7][:4]
     weak = [t for t, v in sorted(topic_avg.items(), key=lambda x: x[1])
             if v < 6][:4]
+    profile = s["profile"]
+    candidate_info = {"name": profile.get("name") or "Candidate",
+                      "applied_role": s["role"],
+                      "experience_level": s["level"]}
+    proj_scores = [r["score"] for r in results
+                   if r.get("category") == "Project"
+                   or "Stage 7" in str(r.get("stage") or "")]
+    if proj_scores:
+        pa = round(sum(proj_scores) / len(proj_scores), 1)
+        project_knowledge = (
+            f"Project knowledge averaged {pa}/10 across "
+            f"{len(proj_scores)} project answer(s). " +
+            ("Architecture and deployment were explained with good depth."
+             if pa >= 7 else
+             "Explain architecture, technology choices, deployment, "
+             "networking, security and monitoring with more depth."))
+    else:
+        project_knowledge = ("No dedicated project answer was scored; "
+                             "practise explaining your main project end "
+                             "to end.")
+    areas = weak[:]
+    if technical < 6:
+        areas.append("Technical accuracy of core concepts")
+    if practical < 6:
+        areas.append("Practical, hands-on examples from projects")
+    if communication < 6:
+        areas.append("Communication structure (definition, example, result)")
+    areas = list(dict.fromkeys(areas))[:5] or \
+        ["Keep polishing advanced scenario answers"]
+    hiring_reason = (
+        f"Overall {total_100}/100 with technical knowledge {technical}/10, "
+        f"practical knowledge {practical}/10, communication "
+        f"{communication}/10 and problem-solving {problem_solving}/10. " +
+        (f"Strong evidence in {', '.join(strong)}. " if strong else "") +
+        (f"Gaps remain in {', '.join(weak)}." if weak else
+         "No major weak topic was detected."))
     rep = {"session_id": sid, "overall_score": overall,
            "total_score_100": total_100,
+           "candidate_info": candidate_info,
            "technical_knowledge_score": technical,
+           "practical_knowledge_score": practical,
            "communication_score": communication,
+           "problem_solving_score": problem_solving,
            "rubric_scores": rubric_avg,
+           "rubric_max": RUBRIC_MAX,
            "readiness": readiness, "readiness_percent": total_100,
+           "hiring_recommendation": hiring,
+           "hiring_reason": hiring_reason,
+           "project_knowledge": project_knowledge,
+           "strong_technical_skills": strong,
+           "weak_technical_skills": weak,
+           "areas_requiring_improvement": areas,
+           "learning_roadmap": _fallback_roadmap(weak, strong, profile),
            "category_scores": category_scores, "strong_topics": strong,
            "weak_topics": weak, "review": results,
            "role": s["role"], "level": s["level"],
            "ai_mode": "real-ai" if s["used_ai"] else "demo-brain"}
-    summary, plan, recommended = None, None, None
+    extra = None
     if api_key() and s["finished"]:
         try:
-            summary, plan, recommended = ai_report_summary(s, rep)
+            extra = ai_report_summary(s, rep)
         except Exception:
-            summary, plan, recommended = None, None, None
-    if not summary:
-        name = (s["profile"].get("name") or "").split(" ")[0] or "You"
-        summary = (f"{name}, you scored {total_100}/100 "
-                   f"({overall}/10) — readiness: {readiness}. "
-                   + (f"Your strong areas are {', '.join(strong)}. "
-                      if strong else "")
-                   + (f"Focus next on {', '.join(weak)}." if weak else
-                      "Keep practising with detailed, example-based answers."))
-        plan = ([f"Revise {t} and prepare one project example for it."
-                 for t in weak[:2]] +
-                ["Practise answers out loud: definition, example, result.",
-                 "Take one more MockMate interview tomorrow."])[:4]
-    if not recommended:
-        recommended = weak[:4] or strong[:2] or ["Your resume projects"]
-    rep["summary"], rep["practice_plan"] = summary, plan
-    rep["recommended_topics"] = recommended
+            extra = None
+    if extra and extra.get("summary"):
+        rep["summary"] = extra["summary"]
+        if extra["practice_plan"]:
+            rep["practice_plan"] = extra["practice_plan"]
+        if extra["recommended_topics"]:
+            rep["recommended_topics"] = extra["recommended_topics"]
+        if extra["project_knowledge"]:
+            rep["project_knowledge"] = extra["project_knowledge"]
+        if extra["areas_requiring_improvement"]:
+            rep["areas_requiring_improvement"] = \
+                extra["areas_requiring_improvement"]
+        if extra["hiring_reason"]:
+            rep["hiring_reason"] = extra["hiring_reason"]
+        if extra["learning_roadmap"]:
+            rep["learning_roadmap"] = extra["learning_roadmap"]
+    if not rep.get("summary"):
+        name = (profile.get("name") or "").split(" ")[0] or "You"
+        rep["summary"] = (f"{name}, you scored {total_100}/100 "
+                          f"({overall}/10) — readiness: {readiness}, "
+                          f"hiring recommendation: {hiring}. "
+                          + (f"Your strong areas are {', '.join(strong)}. "
+                             if strong else "")
+                          + (f"Focus next on {', '.join(weak)}." if weak
+                             else "Keep practising with detailed, "
+                                  "example-based answers."))
+    if not rep.get("practice_plan"):
+        rep["practice_plan"] = (
+            [f"Revise {t} and prepare one project example for it."
+             for t in weak[:2]] +
+            ["Practise answers out loud: definition, example, result.",
+             "Take one more MockMate interview tomorrow."])[:4]
+    if not rep.get("recommended_topics"):
+        rep["recommended_topics"] = weak[:4] or strong[:2] or \
+            ["Your resume projects"]
     return rep
+
 
 def _persist(s):
     try:
