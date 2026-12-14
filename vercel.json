@@ -3,11 +3,11 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 60,
-      "includeFiles": "backend/**"
+      "includeFiles": "{backend,frontend}/**"
     }
   },
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/index.py" },
-    { "source": "/", "destination": "/frontend/index.html" }
+    { "source": "/api/(.*)", "destination": "/api/index.py?path=/api/$1" },
+    { "source": "/", "destination": "/api/index.py?path=/" }
   ]
 }
