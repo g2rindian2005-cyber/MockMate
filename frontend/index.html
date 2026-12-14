@@ -158,6 +158,14 @@ textarea:focus{outline:2px solid rgba(34,211,238,.55);border-color:transparent}
 .fb-box{border-radius:16px;padding:16px;border:1px solid var(--line)}
 .fb-box.good-box{background:rgba(52,211,153,.07)}.fb-box.miss-box{background:rgba(251,146,60,.07)}
 .fb-box h3{font-size:14px;margin-bottom:9px}.fb-box ul{margin:0;padding-left:18px;color:#c6d0f2;font-size:13.5px;line-height:1.75}
+.rubric{margin-top:16px;border:1px solid var(--line);border-radius:16px;padding:16px;background:rgba(6,11,29,.35)}
+.rubric h3{font-size:14px;margin-bottom:6px}.rubric-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 22px}
+@media(max-width:640px){.rubric-grid{grid-template-columns:1fr}.fb-cols{grid-template-columns:1fr}}
+.fb-box.wrong-box{background:rgba(244,63,94,.08)}
+.improve{margin-top:16px;border-radius:16px;padding:15px 17px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.35);color:#fde68a;font-size:14px;line-height:1.7}
+.readiness{display:inline-block;margin-top:10px;padding:7px 16px;border-radius:99px;font-weight:800;font-size:13px;color:#fff;background:linear-gradient(90deg,#059669,#0d9488)}
+.readiness.almost{background:linear-gradient(90deg,#d97706,#db2777)}.readiness.needs{background:linear-gradient(90deg,#e11d48,#7c3aed)}
+.score-duo{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
 .model{margin-top:16px;border-radius:16px;padding:17px;background:linear-gradient(140deg,rgba(34,211,238,.1),rgba(139,92,246,.12));border:1px solid var(--line)}
 .model h3{font-size:14px;margin-bottom:8px}.model p{color:#dbe4ff;font-size:14px;line-height:1.75}
 /* Report */
@@ -523,9 +531,12 @@ pre.raw{display:none;white-space:pre-wrap;word-break:break-word;background:rgba(
           <div class="fb-num"><span id="fbScore">0</span><small>/10</small></div>
           <div><h2 id="fbTitle">Feedback</h2><p class="sub" id="fbSub"></p></div>
         </div>
+        <div class="rubric" id="rubricBox"><h3>Score breakdown <span style="color:var(--muted);font-weight:600">(Technical 40% · Clarity 25% · Practical 20% · Communication 15%)</span></h3><div class="rubric-grid" id="rubricGrid"></div></div>
         <div class="fb-cols">
-          <div class="fb-box good-box"><h3 style="color:var(--green)">What you got right</h3><ul id="fbGood"></ul></div>
+          <div class="fb-box good-box"><h3 style="color:var(--green)">What was correct</h3><ul id="fbGood"></ul></div>
+          <div class="fb-box wrong-box" id="fbWrongBox"><h3 style="color:#fb7185">What was incorrect</h3><ul id="fbWrong"></ul></div>
           <div class="fb-box miss-box"><h3 style="color:var(--orange)">What you missed</h3><ul id="fbMiss"></ul></div>
+          <div class="fb-box"><h3 style="color:var(--cyan,#22d3ee)">How to improve</h3><p id="fbImprove" style="color:#c6d0f2;font-size:13.5px;line-height:1.75"></p></div>
         </div>
         <div class="model" id="modelBox"><h3 id="modelTitle">Model Answer — this is what a strong answer sounds like</h3><p id="fbModel"></p><button class="btn ghost small" style="margin-top:12px" onclick="speakModel()">🔊 Listen to the model answer</button></div>
         <div class="notice" id="fbNote" style="display:none"></div>
@@ -541,17 +552,23 @@ pre.raw{display:none;white-space:pre-wrap;word-break:break-word;background:rgba(
           <h2>Overall Score</h2>
           <div class="ring">
             <svg width="190" height="190"><circle cx="95" cy="95" r="82" fill="none" stroke="rgba(148,170,255,.15)" stroke-width="14"/><circle id="ringArc" cx="95" cy="95" r="82" fill="none" stroke="url(#ringGrad)" stroke-width="14" stroke-linecap="round" stroke-dasharray="515" stroke-dashoffset="515" style="transition:stroke-dashoffset 1.2s ease"/><defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs></svg>
-            <div class="ring-center"><b id="overallScore">0</b><span>out of 10</span></div>
+            <div class="ring-center"><b id="overallScore">0</b><span>out of 100</span></div>
           </div>
-          <p class="verdict" id="verdict"></p>
+          <p class="verdict" id="verdict"></p><span class="readiness" id="readinessBadge"></span>
         </div>
         <div class="card">
           <h2>Category-wise Score</h2><p class="sub">How strong you are in each area.</p>
           <div id="catScores"></div>
-          <div class="fb-cols">
-            <div class="fb-box good-box"><h3 style="color:var(--green)">Strong Topics</h3><ul id="strongList"></ul></div>
-            <div class="fb-box miss-box"><h3 style="color:var(--orange)">Weak Topics</h3><ul id="weakReportList"></ul></div>
+          <div class="score-duo">
+            <div class="fb-box"><h3>Technical Knowledge</h3><div class="fb-num" style="font-size:30px"><span id="techScore">0</span><small>/10</small></div></div>
+            <div class="fb-box"><h3>Communication</h3><div class="fb-num" style="font-size:30px"><span id="commScore">0</span><small>/10</small></div></div>
           </div>
+          <div id="rubricReport" style="margin-top:6px"></div>
+          <div class="fb-cols">
+            <div class="fb-box good-box"><h3 style="color:var(--green)">Strong Areas</h3><ul id="strongList"></ul></div>
+            <div class="fb-box miss-box"><h3 style="color:var(--orange)">Weak Areas</h3><ul id="weakReportList"></ul></div>
+          </div>
+          <div class="fb-box" style="margin-top:16px"><h3 style="color:var(--cyan,#22d3ee)">Recommended Topics to Study</h3><ul id="recommendedList"></ul></div>
         </div>
       </div>
       <div class="grid cols">
@@ -988,6 +1005,14 @@ async function startInterview(topicRole,topicCount){
     btn.disabled=false;btn.textContent='Start the Interview →';
   }
 }
+const RUBRIC_LABELS=[['technical_accuracy','Technical accuracy (40%)'],['concept_clarity','Concept clarity (25%)'],['practical_knowledge','Practical knowledge (20%)'],['communication','Communication (15%)']];
+function rubricHTML(rubric){
+  if(!rubric)return '';
+  return RUBRIC_LABELS.map(([k,label])=>{
+    const v=Number(rubric[k]||0);
+    return '<div class="cat-row"><b>'+label+'<span>'+v.toFixed(1)+'/10</span></b><div class="bar cyan"><i style="width:'+(v*10)+'%"></i></div></div>';
+  }).join('');
+}
 async function submitAnswer(){
   const answer=$('answer').value.trim();
   if(!answer){$('micNote').textContent='Please speak or type your answer first.';return;}
@@ -1012,6 +1037,11 @@ async function submitAnswer(){
     $('fbSub').textContent=f.acknowledgement||'';
     $('fbGood').innerHTML=(f.good_points&&f.good_points.length?f.good_points:['You attempted the question — that is the first step.']).map(i=>'<li>'+esc(i)+'</li>').join('');
     $('fbMiss').innerHTML=(f.missing_points&&f.missing_points.length?f.missing_points:['Nothing major missing. Well done!']).map(i=>'<li>'+esc(i)+'</li>').join('');
+    $('rubricGrid').innerHTML=rubricHTML(f.rubric);
+    $('rubricBox').style.display=f.rubric?'block':'none';
+    const wrong=f.incorrect_points||[];
+    $('fbWrong').innerHTML=(wrong.length?wrong:['Nothing factually wrong. Well done!']).map(i=>'<li>'+esc(i)+'</li>').join('');
+    $('fbImprove').textContent=f.improvement_tip||'Add one real example from your resume project, then finish with the result.';
     $('fbModel').textContent=lastModelAnswer||'—';
     const answerWrong=f.score<7;
     $('modelTitle').textContent=answerWrong?'✅ Correct Answer — Priya will read this out for you':'Model Answer — this is what a strong answer sounds like';
@@ -1062,24 +1092,35 @@ async function showReport(){
     $('catScores').innerHTML=Object.entries(r.category_scores||{}).map(([c,v])=>
       '<div class="cat-row"><b>'+esc(c)+'<span>'+v+'/10</span></b><div class="bar cyan"><i style="width:'+(v*10)+'%"></i></div></div>').join('')
       ||'<p class="sub">No category scores yet.</p>';
+    $('techScore').textContent=(r.technical_knowledge_score!=null?r.technical_knowledge_score:'—');
+    $('commScore').textContent=(r.communication_score!=null?r.communication_score:'—');
+    $('rubricReport').innerHTML=rubricHTML(r.rubric_scores);
+    const badge=$('readinessBadge');
+    badge.textContent='Interview readiness: '+(r.readiness||'—')+(r.readiness_percent!=null?' · '+r.readiness_percent+'%':'');
+    badge.className='readiness'+(r.readiness==='Almost ready'?' almost':r.readiness==='Needs practice'?' needs':'');
+    $('recommendedList').innerHTML=(r.recommended_topics&&r.recommended_topics.length?r.recommended_topics:(r.weak_topics||[])).map(i=>'<li>'+esc(i)+'</li>').join('')||'<li>Keep revising your resume projects.</li>';
     $('strongList').innerHTML=(r.strong_topics&&r.strong_topics.length?r.strong_topics:['Keep practising to build strong topics.']).map(i=>'<li>'+esc(i)+'</li>').join('');
     $('weakReportList').innerHTML=(r.weak_topics&&r.weak_topics.length?r.weak_topics:['No weak topics. Well done!']).map(i=>'<li>'+esc(i)+'</li>').join('');
     $('reviewList').innerHTML=(r.review||[]).map((x,i)=>
       '<details class="review-item"><summary>'+(i+1)+'. '+esc(x.question)+' <span class="score-pill '+scoreCls(x.score)+'">'+x.score+'/10</span></summary>'+
       '<div class="body"><b>Your answer:</b> '+esc(x.answer)+
+      ((x.incorrect_points&&x.incorrect_points.length)?'<br><br><b>What was incorrect:</b> '+esc(x.incorrect_points.join(' ')):'')+
+      (x.improvement_tip?'<br><br><b>How to improve:</b> '+esc(x.improvement_tip):'')+
       (x.model_answer?'<br><br><b>Correct answer:</b> '+esc(x.model_answer):'')+'</div></details>').join('');
     $('planList').innerHTML=(r.practice_plan||[]).map(i=>'<li>'+esc(i)+'</li>').join('');
     go('report');
-    const target=r.overall_score||0;let n=0;
+    const target=r.overall_score||0;
+    const target100=(r.total_score_100!=null?r.total_score_100:Math.round(target*10));
+    let n=0;
     $('overallScore').textContent='0';
     $('ringArc').style.strokeDashoffset=515;
-    requestAnimationFrame(()=>{$('ringArc').style.strokeDashoffset=515-(515*target/10);});
+    requestAnimationFrame(()=>{$('ringArc').style.strokeDashoffset=515-(515*target100/100);});
     const iv=setInterval(()=>{
-      n=Math.min(target,n+target/28||0.1);
-      $('overallScore').textContent=n.toFixed(1);
-      if(n>=target)clearInterval(iv);
+      n=Math.min(target100,n+Math.max(1,target100/28));
+      $('overallScore').textContent=Math.round(n);
+      if(n>=target100)clearInterval(iv);
     },40);
-    if(target>=7)confetti();
+    if(target100>=70)confetti();
     if(!reportSaved){
       reportSaved=true;
       const h=loadHistory();

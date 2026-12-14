@@ -21,7 +21,9 @@ import httpx
 
 GEMINI_TTS_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
                   "{model}:generateContent")
-DEFAULT_TTS_MODEL = "gemini-2.5-flash-preview-tts"
+DEFAULT_TTS_MODEL = "gemini-3.8-flash-tts"
+# Older TTS preview kept only as a 404 fallback (retiring ~Dec 18, 2026).
+FALLBACK_TTS_MODEL = "gemini-2.5-flash-preview-tts"
 MAX_TEXT_CHARS = 1200
 CACHE_MAX = 32
 
@@ -50,6 +52,15 @@ def api_key():
 
 def tts_model():
     return os.environ.get("GEMINI_TTS_MODEL", DEFAULT_TTS_MODEL)
+
+
+def tts_models():
+    """Configured/default TTS model first, then fallbacks (deduped)."""
+    models = [tts_model()]
+    for fallback in (DEFAULT_TTS_MODEL, FALLBACK_TTS_MODEL):
+        if fallback not in models:
+            models.append(fallback)
+    return models
 
 
 def default_voice():
@@ -165,19 +176,28 @@ def synthesize(text, voice=None, speed="normal", language="English",
                     "prebuiltVoiceConfig": {"voiceName": voice}}},
         },
     }
-    try:
-        resp = httpx.post(GEMINI_TTS_URL.format(model=tts_model()),
-                          json=body,
-                          headers={"x-goog-api-key": key,
-                                   "Content-Type": "application/json"},
-                          timeout=timeout)
-        resp.raise_for_status()
-        payload = resp.json()
-    except TTSUnavailable:
-        raise
-    except Exception:
-        # Never surface provider errors (or anything key-adjacent) — the
-        # frontend just falls back to the browser voice.
+    payload = None
+    for model in tts_models():
+        try:
+            resp = httpx.post(GEMINI_TTS_URL.format(model=model),
+                              json=body,
+                              headers={"x-goog-api-key": key,
+                                       "Content-Type": "application/json"},
+                              timeout=timeout)
+            resp.raise_for_status()
+            payload = resp.json()
+            break
+        except httpx.HTTPStatusError as exc:
+            # Retired/renamed model -> try the next TTS model. Other
+            # errors (quota, auth) will fail everywhere: stop here.
+            if exc.response is not None and exc.response.status_code == 404:
+                continue
+            raise TTSUnavailable("Real AI voice is unavailable right now.")
+        except Exception:
+            # Never surface provider errors (or anything key-adjacent) —
+            # the frontend just falls back to the browser voice.
+            raise TTSUnavailable("Real AI voice is unavailable right now.")
+    if payload is None:
         raise TTSUnavailable("Real AI voice is unavailable right now.")
 
     pcm, rate = _parse_tts_response(payload)

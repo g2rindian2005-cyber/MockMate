@@ -39,7 +39,7 @@ def api_key():
 
 
 def model_name():
-    return os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+    return os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
 
 
 def ai_status():
@@ -88,8 +88,8 @@ def gemini_json(prompt, timeout=45):
     # Try the configured model first, then fallbacks (older models get
     # retired / quota-limited; a retired model must not kill real AI).
     models = [model_name()]
-    for fallback in ("gemini-2.5-flash", "gemini-2.5-flash-lite",
-                     "gemini-2.0-flash"):
+    for fallback in ("gemini-3.8-flash", "gemini-3.6-flash",
+                     "gemini-3.5-flash-lite", "gemini-2.5-flash"):
         if fallback not in models:
             models.append(fallback)
     last_error = None
@@ -147,16 +147,67 @@ PERSONA = (
     "Vary your lines; do not repeat the same joke or phrase.")
 
 
+# Per-answer evaluation rubric (user spec): marks out of 10, weighted.
+RUBRIC_WEIGHTS = {"technical_accuracy": 0.40, "concept_clarity": 0.25,
+                  "practical_knowledge": 0.20, "communication": 0.15}
+RUBRIC_LABELS = {"technical_accuracy": "Technical accuracy",
+                 "concept_clarity": "Concept clarity",
+                 "practical_knowledge": "Practical knowledge",
+                 "communication": "Communication"}
+
+
+def _clamp_score(value, default=5.0):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        value = default
+    return max(0.0, min(10.0, round(value, 1)))
+
+
+def _clean_rubric(raw, fallback_score=5.0):
+    """Normalize rubric dict; missing fields fall back to overall score."""
+    raw = raw if isinstance(raw, dict) else {}
+    return {k: _clamp_score(raw.get(k), fallback_score)
+            for k in RUBRIC_WEIGHTS}
+
+
+def _weighted_score(rubric):
+    return round(sum(rubric[k] * w for k, w in RUBRIC_WEIGHTS.items()), 1)
+
+
+def _difficulty_for(index, total):
+    """Basic -> intermediate -> advanced progression across the interview."""
+    if total <= 1:
+        return "Basic"
+    frac = index / (total - 1)
+    return "Basic" if frac < 0.4 else "Intermediate" if frac < 0.75 else "Advanced"
+
+
+
 def ai_questions(profile, role, level, language, count):
     prompt = f"""{PERSONA}
-Create exactly {count} interview questions for a {level} candidate applying
-for the role: {role}. Base questions ONLY on this resume profile:
+You are an experienced technical interviewer conducting a personalized mock
+interview based ONLY on the candidate's uploaded resume.
+
+Step 1 — Resume analysis (do this silently): read the resume profile below;
+extract technical skills, education, projects and experience; identify the
+candidate's strengths and likely knowledge gaps. NEVER assume a skill,
+project, company, tool or experience that is not mentioned in the resume.
+
+Step 2 — Interview preparation: create exactly {count} questions for a
+{level} candidate applying for the role: {role}. Base every question on the
+candidate's technical skills, projects, education, experience level and the
+target job role. Resume profile:
 {_profile_brief(profile)}
 
 Mix: 1 introduction, project questions about THEIR projects, technical
-questions about THEIR skills, 1-2 HR questions at the end. Phrase questions
-in a friendly, conversational way (an occasional light, playful touch is
-fine), but each question must stay clear and answerable.
+questions about THEIR skills, 1-2 HR questions at the end. Start with basic
+questions and gradually increase difficulty (Basic -> Intermediate ->
+Advanced); set each question's "difficulty" accordingly, in order. Phrase
+questions in a friendly, conversational way (an occasional light, playful
+touch is fine), but each question must stay clear and answerable. Ask only
+ONE question at a time in the interview, so each question must stand alone.
+Never reveal the correct answer or expected points inside the question.
 STRICT RULE: Use ONLY information present in the resume profile above.
 Never invent or assume skills, projects, companies, tools or experience
 that are not written in the profile. Every technical and project question
@@ -164,21 +215,25 @@ must name a skill or project that actually appears in the profile.
 {_lang_rule(language)}
 Return ONLY JSON: {{"questions":[{{"question":"...","category":
 "Introduction|Project|Technical|HR","topic":"short topic name",
+"difficulty":"Basic|Intermediate|Advanced",
 "expected_points":["point1","point2","point3"]}}]}}"""
     data = gemini_json(prompt)
     qs = data.get("questions") or []
     out = []
-    for q in qs[:count]:
+    for i, q in enumerate(qs[:count]):
         if q.get("question"):
+            diff = str(q.get("difficulty") or "").title()
+            if diff not in ("Basic", "Intermediate", "Advanced"):
+                diff = _difficulty_for(len(out), count)
             out.append({"question": str(q["question"]),
                         "category": q.get("category") or "Technical",
                         "topic": q.get("topic") or q.get("category") or "General",
+                        "difficulty": diff,
                         "expected_points": [str(x) for x in
                                             (q.get("expected_points") or [])][:6]})
     if len(out) < 3:
         raise ValueError("AI generated too few questions")
     return out
-
 
 def ai_evaluate(session, question, answer, is_followup):
     p = session["profile"]
@@ -193,8 +248,17 @@ Candidate's answer: "{answer}"
 This is {'a follow-up question' if is_followup else 'a main question'}.
 {'This was the LAST question.' if last else ''}
 
-Evaluate honestly and specifically. Score 0-10 (a short/vague answer scores
-low; a detailed answer with tools/examples scores high).
+Evaluate honestly and specifically, like a real human interviewer. The
+candidate has already attempted the question; only now may you explain the
+correct answer. Score each rubric area 0-10 (a short/vague answer scores
+low; a detailed answer with tools/examples scores high):
+- rubric.technical_accuracy (40% weight): were the facts correct?
+- rubric.concept_clarity (25%): was the concept explained clearly?
+- rubric.practical_knowledge (20%): real project/tool/example evidence?
+- rubric.communication (15%): structure, confidence, easy to follow?
+The final score is the weighted average of the rubric. Also adjust your
+follow-up difficulty based on performance: strong answer -> slightly harder
+follow-up; weak answer -> simpler, guiding follow-up.
 - acknowledgement: one or two short, natural, varied interviewer lines
   reacting to the answer, in Priya's warm and slightly funny style. If the
   answer was strong, celebrate it playfully ("Wah, that was smooth — "
@@ -204,7 +268,10 @@ low; a detailed answer with tools/examples scores high).
   short, gently tease ("That answer was shorter than a coffee break — "
   "give me a little more!"). Never mock or insult the candidate.
 - good_points: what was correct/strong (max 3 short points).
+- incorrect_points: anything factually wrong or misleading in the answer
+  (max 3 short points; empty list if nothing was actually wrong).
 - missing_points: important points missed (max 3 short points).
+- improvement_tip: one short, practical tip on how to improve this answer.
 - model_answer: the CORRECT answer in SIMPLE English a fresher can repeat,
   using the candidate's own projects/skills where relevant. 3-5 sentences.
   Keep this part clear and serious (no jokes) — Priya reads it aloud when
@@ -213,39 +280,53 @@ low; a detailed answer with tools/examples scores high).
   "one short follow-up question based on a keyword/detail in their answer, "
   "or null if the answer was complete or this was already a follow-up"}.
 {_lang_rule(session['language'])}
-Return ONLY JSON: {{"score":0,"acknowledgement":"...","good_points":[],
-"missing_points":[],"model_answer":"...","follow_up":null}}"""
+Return ONLY JSON: {{"score":0,"rubric":{{"technical_accuracy":0,
+"concept_clarity":0,"practical_knowledge":0,"communication":0}},
+"acknowledgement":"...","good_points":[],"incorrect_points":[],
+"missing_points":[],"improvement_tip":"...","model_answer":"...",
+"follow_up":null}}"""
     data = gemini_json(prompt)
     return _clean_eval(data)
 
 
 def _clean_eval(data):
-    try:
-        score = float(data.get("score", 5))
-    except (TypeError, ValueError):
-        score = 5.0
+    score = _clamp_score(data.get("score", 5))
+    rubric = _clean_rubric(data.get("rubric"), score)
+    # Final marks are the weighted rubric average (spec weights).
+    if isinstance(data.get("rubric"), dict) and data["rubric"]:
+        score = _weighted_score(rubric)
     return {
-        "score": max(0.0, min(10.0, round(score, 1))),
+        "score": score,
+        "rubric": rubric,
         "acknowledgement": str(data.get("acknowledgement") or "Thank you."),
         "good_points": [str(x) for x in (data.get("good_points") or [])][:4],
+        "incorrect_points": [str(x) for x in
+                             (data.get("incorrect_points") or [])][:4],
         "missing_points": [str(x) for x in (data.get("missing_points") or [])][:4],
+        "improvement_tip": str(data.get("improvement_tip") or "")[:500],
         "model_answer": str(data.get("model_answer") or ""),
         "follow_up": (str(data["follow_up"]) if data.get("follow_up") else None),
     }
 
-
 def ai_report_summary(session, report):
     prompt = f"""{PERSONA}
 Write a short, warm, honest closing summary (3-4 sentences, with one light
-playful line) and a 3-step practice plan for
+playful line), a 3-step practice plan, and recommended topics to study for
 {session['profile'].get('name') or 'the candidate'} after a
-{session['role']} mock interview. Overall score {report['overall_score']}/10.
-Strong topics: {report['strong_topics']}. Weak topics: {report['weak_topics']}.
+{session['role']} mock interview. Total score
+{report['total_score_100']}/100. Technical knowledge
+{report['technical_knowledge_score']}/10, communication
+{report['communication_score']}/10, readiness: {report['readiness']}.
+Strong areas: {report['strong_topics']}. Weak areas:
+{report['weak_topics']}. Recommend topics ONLY from the weak areas and
+skills/projects already in the resume — never invent new skills.
 {_lang_rule(session['language'])}
-Return ONLY JSON: {{"summary":"...","practice_plan":["step1","step2","step3"]}}"""
+Return ONLY JSON: {{"summary":"...","practice_plan":["step1","step2","step3"],
+"recommended_topics":["topic1","topic2","topic3"]}}"""
     data = gemini_json(prompt, timeout=30)
-    return str(data.get("summary") or ""), [str(x) for x in
-                                            (data.get("practice_plan") or [])][:5]
+    return (str(data.get("summary") or ""),
+            [str(x) for x in (data.get("practice_plan") or [])][:5],
+            [str(x)[:120] for x in (data.get("recommended_topics") or [])][:5])
 
 
 # ------------------------------------------------------------- demo brain
@@ -291,6 +372,13 @@ SKILL_QUESTIONS = {
               ["components", "props", "state/hooks", "virtual dom"]),
 }
 
+
+def _with_difficulty(questions):
+    """Tag demo questions Basic -> Intermediate -> Advanced, in order."""
+    total = len(questions)
+    for i, q in enumerate(questions):
+        q.setdefault("difficulty", _difficulty_for(i, total))
+    return questions
 
 def demo_questions(profile, role, level, language, count):
     name = profile.get("name") or "there"
@@ -346,7 +434,7 @@ def demo_questions(profile, role, level, language, count):
                                    "commitment"]})
     # Balanced mix: intro first, HR last, projects + technical in between.
     if len(qs) <= count:
-        return qs
+        return _with_difficulty(qs)
     intro, hr = qs[0], qs[-2]
     proj = [q for q in qs[1:-2] if q["category"] == "Project"]
     tech = [q for q in qs[1:-2] if q["category"] == "Technical"]
@@ -356,7 +444,7 @@ def demo_questions(profile, role, level, language, count):
         for pool in pools:
             if pool and len(middle) < count - 2:
                 middle.append(pool.pop(0))
-    return [intro] + middle + [hr]
+    return _with_difficulty([intro] + middle + [hr])
 
 
 ACKS_GOOD = ["Wah, that was smooth! Someone has clearly practised.",
@@ -379,6 +467,7 @@ ACKS_SHORT = ["That answer was shorter than a coffee break! Give me a "
 
 def demo_evaluate(session, question, answer, is_followup):
     words = len(answer.split())
+    sentences = max(1, len(re.findall(r"[.!?]+", answer)))
     low = answer.lower()
     expected = question.get("expected_points") or []
     covered, missing = [], []
@@ -389,9 +478,29 @@ def demo_evaluate(session, question, answer, is_followup):
         (covered if hit else missing).append(pt)
     coverage = len(covered) / len(expected) if expected else 0.5
     length_score = min(1.0, words / 60)
-    score = round(max(1.0, min(9.5, 2.5 + coverage * 4.5 + length_score * 3)), 1)
+    # Approximate the spec rubric from keyword coverage + answer shape.
+    profile_skills = [str(x).lower() for x in
+                      ((session["profile"].get("skills") or {}).get("all")
+                       or [])]
+    example_hit = any(w in low for w in
+                      ("example", "project", "used", "built", "deployed",
+                       "in my", "we ", "i have", "hands-on", "practically"))
+    tool_hit = any(sk and sk in low for sk in profile_skills)
+    rubric = {
+        "technical_accuracy": _clamp_score(2 + coverage * 7.5),
+        "concept_clarity": _clamp_score(
+            2.5 + coverage * 4 + min(1.0, sentences / 4) * 2.5),
+        "practical_knowledge": _clamp_score(
+            2 + coverage * 3.5 + (2.5 if example_hit else 0)
+            + (1.5 if tool_hit else 0)),
+        "communication": _clamp_score(
+            2.5 + length_score * 5 + min(1.0, sentences / 5) * 2),
+    }
     if words < 12:
-        score = min(score, 4.0)
+        rubric = {k: min(v, 4.0) for k, v in rubric.items()}
+    score = _weighted_score(rubric)
+    score = round(max(1.0, min(9.5, score)), 1)
+    if words < 12:
         ack = ACKS_SHORT[session["index"] % len(ACKS_SHORT)]
     elif score >= 7:
         ack = ACKS_GOOD[session["index"] % len(ACKS_GOOD)]
@@ -401,10 +510,22 @@ def demo_evaluate(session, question, answer, is_followup):
             ["You attempted the question."])
     if words >= 50:
         good.append("Good answer length with detail.")
+    incorrect = (["These parts need correction or were not accurate "
+                  "enough: " + "; ".join(missing[:3])]
+                 if missing and coverage < 0.5 else [])
     miss = (["Add these points: " + "; ".join(missing[:3])] if missing else
             ["Add one real example from your project to make it stronger."])
     if words < 30:
         miss.append("Answer was short — aim for 4-6 sentences.")
+    if not example_hit:
+        tip = ("Improve it with structure: definition first, then one real "
+               "example from your resume project, then the result.")
+    elif missing:
+        tip = ("Improve it by adding the missed points above, in your own "
+               "words, with one tool or command name as proof.")
+    else:
+        tip = ("Strong structure. Improve further by adding one number, "
+               "result or lesson learned from your project.")
     model = _demo_model_answer(session, question)
     follow = None
     if not is_followup and words >= 12:
@@ -414,10 +535,10 @@ def demo_evaluate(session, question, answer, is_followup):
                 follow = (f"You mentioned {key.title()}. Can you give one "
                           f"practical example of how you used it?")
                 break
-    return {"score": score, "acknowledgement": ack, "good_points": good,
-            "missing_points": miss, "model_answer": model,
-            "follow_up": follow}
-
+    return {"score": score, "rubric": rubric, "acknowledgement": ack,
+            "good_points": good, "incorrect_points": incorrect,
+            "missing_points": miss, "improvement_tip": tip,
+            "model_answer": model, "follow_up": follow}
 
 def _demo_model_answer(session, question):
     p = session["profile"]
@@ -471,9 +592,12 @@ def _trim_profile(profile):
 def _clean_question(q):
     if not isinstance(q, dict) or not str(q.get("question") or "").strip():
         raise ValueError("Invalid interview state. Please start again.")
+    diff = str(q.get("difficulty") or "Basic").title()
     return {"question": str(q["question"])[:2000],
             "category": str(q.get("category") or "Technical")[:60],
             "topic": str(q.get("topic") or "General")[:120],
+            "difficulty": diff if diff in ("Basic", "Intermediate",
+                                            "Advanced") else "Basic",
             "expected_points": [str(x)[:300] for x in
                                 (q.get("expected_points") or [])][:10]}
 
@@ -514,8 +638,12 @@ def validate_state(state):
             "topic": str(r.get("topic") or "General")[:120],
             "answer": str(r.get("answer") or "")[:8000],
             "score": round(score, 1),
+            "rubric": _clean_rubric(r.get("rubric"), score),
             "good_points": [str(x)[:500] for x in (r.get("good_points") or [])][:4],
+            "incorrect_points": [str(x)[:500] for x in
+                                 (r.get("incorrect_points") or [])][:4],
             "missing_points": [str(x)[:500] for x in (r.get("missing_points") or [])][:4],
+            "improvement_tip": str(r.get("improvement_tip") or "")[:500],
             "model_answer": str(r.get("model_answer") or "")[:4000],
             "is_followup": bool(r.get("is_followup")),
             "used_ai": bool(r.get("used_ai"))})
@@ -593,6 +721,7 @@ def start_session(profile, role, level, language, count):
 def _public_q(q, number, total, is_followup):
     return {"number": number, "total": total, "question": q["question"],
             "category": q["category"], "topic": q["topic"],
+            "difficulty": q.get("difficulty") or "Basic",
             "is_followup": is_followup}
 
 
@@ -628,14 +757,18 @@ def answer_session(sid, answer, state=None):
                              "full movie. Could you explain a little more, "
                              "with an example from your project?",
                  "category": q["category"], "topic": q["topic"],
+                 "difficulty": "Basic",
                  "expected_points": q.get("expected_points") or []}
         ev["follow_up"] = None
 
     s["results"].append({
         "question": q["question"], "category": q["category"],
         "topic": q["topic"], "answer": answer, "score": ev["score"],
+        "rubric": ev.get("rubric") or _clean_rubric(None, ev["score"]),
         "good_points": ev["good_points"],
+        "incorrect_points": ev.get("incorrect_points") or [],
         "missing_points": ev["missing_points"],
+        "improvement_tip": ev.get("improvement_tip") or "",
         "model_answer": ev["model_answer"], "is_followup": is_followup,
         "used_ai": used_ai})
 
@@ -646,8 +779,12 @@ def answer_session(sid, answer, state=None):
             and s["index"] not in s["followup_done_for"] \
             and len(s["followup_done_for"]) < 2:
         s["followup_done_for"].append(s["index"])
+        # Adjust difficulty by performance: strong -> harder, weak -> easier.
         follow = {"question": ev["follow_up"], "category": q["category"],
                   "topic": q["topic"],
+                  "difficulty": ("Advanced" if ev["score"] >= 7 else
+                                 "Basic" if ev["score"] < 5 else
+                                 "Intermediate"),
                   "expected_points": q.get("expected_points") or []}
 
     if follow is not None:
@@ -669,9 +806,11 @@ def answer_session(sid, answer, state=None):
                                total, False)
     SESSIONS[s["id"]] = s
     return {"state": s, "session_id": s["id"],
-            "feedback": {k: ev[k] for k in
-                         ("score", "acknowledgement", "good_points",
-                          "missing_points", "model_answer")},
+            "feedback": {k: ev.get(k) for k in
+                         ("score", "rubric", "acknowledgement",
+                          "good_points", "incorrect_points",
+                          "missing_points", "improvement_tip",
+                          "model_answer")},
             "next_question": next_q, "finished": finished,
             "closing": closing, "ai_mode": "real-ai" if used_ai
             else "demo-brain", "note": note}
@@ -687,6 +826,23 @@ def _build_report(s):
     if not results:
         raise ValueError("No answers yet. Please complete the interview first.")
     overall = round(sum(r["score"] for r in results) / len(results), 1)
+    total_100 = int(round(overall * 10))
+    # Rubric averages (old results without rubric fall back to their score).
+    rubric_avg = {}
+    for key in RUBRIC_WEIGHTS:
+        vals = [_clean_rubric(r.get("rubric"), r["score"])[key]
+                for r in results]
+        rubric_avg[key] = round(sum(vals) / len(vals), 1)
+    technical = round((rubric_avg["technical_accuracy"]
+                       + rubric_avg["practical_knowledge"]) / 2, 1)
+    communication = round((rubric_avg["communication"]
+                           + rubric_avg["concept_clarity"]) / 2, 1)
+    if total_100 >= 75:
+        readiness = "Ready"
+    elif total_100 >= 55:
+        readiness = "Almost ready"
+    else:
+        readiness = "Needs practice"
     cats = {}
     for r in results:
         cats.setdefault(r["category"], []).append(r["score"])
@@ -700,19 +856,25 @@ def _build_report(s):
     weak = [t for t, v in sorted(topic_avg.items(), key=lambda x: x[1])
             if v < 6][:4]
     rep = {"session_id": sid, "overall_score": overall,
+           "total_score_100": total_100,
+           "technical_knowledge_score": technical,
+           "communication_score": communication,
+           "rubric_scores": rubric_avg,
+           "readiness": readiness, "readiness_percent": total_100,
            "category_scores": category_scores, "strong_topics": strong,
            "weak_topics": weak, "review": results,
            "role": s["role"], "level": s["level"],
            "ai_mode": "real-ai" if s["used_ai"] else "demo-brain"}
-    summary, plan = None, None
+    summary, plan, recommended = None, None, None
     if api_key() and s["finished"]:
         try:
-            summary, plan = ai_report_summary(s, rep)
+            summary, plan, recommended = ai_report_summary(s, rep)
         except Exception:
-            summary, plan = None, None
+            summary, plan, recommended = None, None, None
     if not summary:
         name = (s["profile"].get("name") or "").split(" ")[0] or "You"
-        summary = (f"{name}, you scored {overall}/10. "
+        summary = (f"{name}, you scored {total_100}/100 "
+                   f"({overall}/10) — readiness: {readiness}. "
                    + (f"Your strong areas are {', '.join(strong)}. "
                       if strong else "")
                    + (f"Focus next on {', '.join(weak)}." if weak else
@@ -721,9 +883,11 @@ def _build_report(s):
                  for t in weak[:2]] +
                 ["Practise answers out loud: definition, example, result.",
                  "Take one more MockMate interview tomorrow."])[:4]
+    if not recommended:
+        recommended = weak[:4] or strong[:2] or ["Your resume projects"]
     rep["summary"], rep["practice_plan"] = summary, plan
+    rep["recommended_topics"] = recommended
     return rep
-
 
 def _persist(s):
     try:
